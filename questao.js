@@ -13,8 +13,9 @@ function janela(html){
 /* Dados carregados uma vez por tela */
 let D={};
 async function carregar(){
-  const [q,c,r,m,a]=await Promise.all(['questoes','cadernos','resumos','marcas','respostas'].map(todos));
-  D={ q:new Map(q.map(x=>[x.id,x])), c:new Map(c.map(x=>[x.id,x])), r:new Map(r.map(x=>[x.qid,x])), m:new Map(m.map(x=>[x.qid,x])), a };
+  const [q,c,r,m,a,tempos,estudos,revisoes]=await Promise.all(['questoes','cadernos','resumos','marcas','respostas','tempos','estudos','revisoes'].map(todos));
+  const plano=(await pegar('config','plano'))?.valor;
+  D={ q:new Map(q.map(x=>[x.id,x])), c:new Map(c.map(x=>[x.id,x])), r:new Map(r.map(x=>[x.qid,x])), m:new Map(m.map(x=>[x.qid,x])), a, tempos, estudos, revisoes, plano };
   D.ultima=new Map(); a.forEach(x=>D.ultima.set(x.qid,x));   // última resposta de cada questão
 }
 const gab = q => D.m.get(q.id)?.gab?.letra || q.gabarito;
@@ -34,12 +35,20 @@ const comparar = (a,b) => { const x=D.q.get(a.qid),y=D.q.get(b.qid);
 function idsDoCaderno(id){
   if(id==='erros') return [...D.q.keys()].filter(errada).map(qid=>({qid,lote:1,ordem:0})).sort(comparar).map(x=>x.qid);
   if(id.startsWith('uma-')) return D.q.has(id.slice(4))?[id.slice(4)]:[];
+  if(id.startsWith('a-')) return idsDoAssunto(id.slice(2));
   const c=D.c.get(id); if(!c) return [];
   const itens=c.itens.filter(x=>D.q.has(x.qid));
   if(!c.personalizado) itens.sort(comparar);       // personalizado já foi gravado na ordem escolhida
   return itens.map(x=>x.qid);
 }
-const nomeDoCaderno = id => id==='erros'?'Caderno de erros': id.startsWith('uma-')?'Questão avulsa': D.c.get(id)?.nome||'Caderno';
+/* Um caderno por assunto: junta tudo, de todas as bancas e arquivos */
+function idsDoAssunto(a){
+  const pos=new Map();
+  [...D.c.values()].filter(c=>!c.personalizado).sort((x,y)=>x.nome.localeCompare(y.nome,'pt'))
+    .forEach((c,n)=>c.itens.forEach(i=>{ if(!pos.has(i.qid)) pos.set(i.qid,{lote:n*1000+i.lote,ordem:i.ordem}); }));
+  return [...D.q.values()].filter(q=>q.assunto===a).map(q=>({qid:q.id,...(pos.get(q.id)||{lote:1e9,ordem:0})})).sort(comparar).map(x=>x.qid);
+}
+const nomeDoCaderno = id => id.startsWith('a-')?nomeAssunto(id.slice(2)): id==='erros'?'Caderno de erros': id.startsWith('uma-')?'Questão avulsa': D.c.get(id)?.nome||'Caderno';
 
 /* ----- Cronômetro (por caderno; o tempo vai para o assunto da questão) ----- */
 function formatarTempo(s){
@@ -50,7 +59,7 @@ const Crono={ timer:null, pausado:false, reg:null, total:0,
   async iniciar(caderno,assunto,mostrar){
     await this.parar(); this.pausado=false;
     const chave=caderno.startsWith('uma-')?'avulsas':caderno, id=`${hoje()}|${assunto}|${chave}`;
-    this.total=(await todos('tempos')).filter(t=>t.caderno===chave).reduce((s,t)=>s+t.seg,0);
+    this.total=(await todos('tempos')).filter(t=>chave.startsWith('a-')?t.assunto===chave.slice(2):t.caderno===chave).reduce((s,t)=>s+t.seg,0);
     this.reg=await pegar('tempos',id)||{id,data:hoje(),assunto,caderno:chave,seg:0};
     mostrar(this.total);
     this.timer=setInterval(()=>{ if(this.pausado||document.hidden) return; this.reg.seg++; this.total++; mostrar(this.total); if(this.reg.seg%5===0) this.salvar(); },1000);

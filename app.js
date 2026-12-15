@@ -10,35 +10,6 @@ const paraResumir = (nome,ids) => JSON.stringify({caderno:nome,questoes:ids.map(
 const link=(href,titulo,info,extra='')=>`<a class="cartao" href="${href}" ${extra}><b>${titulo}</b><div class="suave">${info}</div></a>`;
 const listaAssuntos = () => MATERIAS.map(([m,,l])=>`<h3>${m}</h3>${l.map(([c,n])=>`<label class="op"><input type="checkbox" name="as" value="${c}"> ${esc(n)}</label>`).join('')}`).join('');
 
-/* ----- Início ----- */
-async function telaInicio(){
-  const dias=Math.round((new Date(DATA_PROVA+'T00:00')-new Date(hoje()+'T00:00'))/864e5);
-  const erros=idsDoCaderno('erros').length, cards=(await todos('flashcards')).length;
-  const ultimo=(await pegar('config','ultimo'))?.valor, bk=(await pegar('config','backup'))?.valor;
-  const desempenho=bloco=>{ const u=[...D.ultima.values()].filter(r=>ASSUNTOS[D.q.get(r.qid)?.assunto]?.bloco===bloco);
-    if(!u.length) return 'sem respostas ainda';
-    const p=Math.round(u.filter(acertou).length*100/u.length); return `${p}% ${p>=50?'✅ acima do corte':'⚠️ abaixo do corte'} (${u.length} questões)`; };
-  tela().innerHTML=`
-    <div class="cartao"><span class="grande">${Math.max(0,dias)}</span> ${dias>0?'dias para a prova (14/02/2027)':'— é dia de prova ou ela já passou'}</div>
-    ${D.q.size && (!bk||Date.now()-bk>7*864e5)?'<div class="alerta">💾 '+(bk?'Seu último backup tem mais de 7 dias.':'Você ainda não fez backup.')+' <a href="#/backup">Fazer agora</a></div>':''}
-    ${ultimo&&D.q.has(ultimo.qid)?'<div class="linha"><button class="pri" id="cont">▶ Continuar de onde parei</button></div>':''}
-    <div class="cartao"><b>Corte (mínimo 50%)</b><div>Gerais: ${desempenho('G')}</div><div>Específicos: ${desempenho('E')}</div></div>
-    <div class="grade">
-      ${link('#/cadernos','📚 Cadernos',`${D.c.size} cadernos · ${D.q.size} questões`)}
-      ${link('#/resumos','📝 Resumos',`${D.r.size} resumos`)}
-      ${link('#/c/erros','❌ Caderno de erros',`${erros} questões para refazer`)}
-      <div class="cartao"><b>🃏 Flashcards</b><div class="suave">${cards} criados · estudo na Etapa 3</div></div>
-      <div class="cartao"><b>📈 Acompanhamento e revisões</b><div class="suave">chegam na Etapa 2</div></div>
-      <div class="cartao"><b>➕ Mais</b><div class="suave">Lei seca, simulados, mídias e favoritos: Etapa 3</div></div>
-    </div>
-    <h2></h2><div class="grade">
-      ${link('#/importar','⬆️ Importar','questões e resumos')}
-      ${link('#/backup','💾 Backup',bk?'último: '+new Date(bk).toLocaleDateString('pt-BR'):'nunca feito')}
-      ${link('#/ajuda','❓ Ajuda','fluxo, caneta, instalação')}
-    </div>`;
-  const c=document.getElementById('cont');
-  if(c) c.onclick=()=>abrirCaderno(ultimo.caderno,ultimo.qid);
-}
 function abrirCaderno(cid,qid){
   sessao={id:cid,ids:idsDoCaderno(cid)};
   if(qid && !sessao.ids.includes(qid)) sessao.ids.unshift(qid);   // ex.: saiu do caderno de erros ao acertar
@@ -46,34 +17,29 @@ function abrirCaderno(cid,qid){
 }
 const progresso = ids => { const r=ids.filter(i=>D.ultima.has(i)); return `${r.length}/${ids.length} resolvidas · ${r.filter(i=>!errada(i)).length} certas`; };
 
-/* ----- Cadernos ----- */
+/* ----- Cadernos: um por assunto, mais os personalizados ----- */
+const NOMES_BANCA=['FURB','FEPESE','Fundatec','demais'];
+const porBanca=ids=>{ const n=[0,0,0,0]; ids.forEach(i=>n[postoBanca(D.q.get(i).banca)]++); return n.map((v,i)=>v?`${NOMES_BANCA[i]} ${v}`:'').filter(Boolean).join(' · '); };
 function telaCadernos(){
-  const grupos=new Map();
-  for(const c of D.c.values()){
-    const as=[...new Set(c.itens.map(x=>D.q.get(x.qid)?.assunto).filter(Boolean))];
-    const alvo=c.alvos.length===1&&ASSUNTOS[c.alvos[0]]?c.alvos[0]:(!c.alvos.length&&as.length===1?as[0]:null);
-    const k=alvo?ASSUNTOS[alvo].ordem:999;
-    if(!grupos.has(k)) grupos.set(k,{alvo,lista:[]}); grupos.get(k).lista.push(c);
+  let h='<div class="linha"><a class="btn pri" href="#/novo">➕ Caderno personalizado</a><a class="btn" href="#/exportar">📤 Exportar assunto para resumir</a></div>';
+  for(const [materia,,lista] of MATERIAS){
+    const itens=lista.map(([c,n])=>[c,n,idsDoAssunto(c)]).filter(x=>x[2].length);
+    if(itens.length) h+=`<h2>${materia}</h2>`+itens.map(([c,n,ids])=>link('#/c/a-'+c,esc(n),`${progresso(ids)}<br>${porBanca(ids)}`)).join('');
   }
-  let h='<div class="linha"><a class="btn pri" href="#/novo">➕ Caderno personalizado</a><a class="btn" href="#/exportar">📤 Exportar assunto para resumir</a></div>', mat='';
-  for(const [,g] of [...grupos].sort((a,b)=>a[0]-b[0])){
-    const m=g.alvo?ASSUNTOS[g.alvo].materia:'Mistos';
-    if(m!==mat) h+=`<h2>${mat=m}</h2>`;
-    if(g.alvo && nomeAssunto(g.alvo)!==m) h+=`<h3>${esc(nomeAssunto(g.alvo))}</h3>`;
-    h+=g.lista.sort((a,b)=>a.nome.localeCompare(b.nome,'pt')).map(c=>link(`#/c/${c.id}`,esc(c.nome)+(c.alvos.length>1?' <span class="selo">misto</span>':''),progresso(idsDoCaderno(c.id)))).join('');
-  }
-  tela().innerHTML=h+(D.c.size?'':'<p class="cartao">Nenhum caderno ainda. <a href="#/importar">Importe suas questões.</a></p>');
+  const meus=[...D.c.values()].filter(c=>c.personalizado).sort((a,b)=>b.criado-a.criado);
+  if(meus.length) h+='<h2>Meus cadernos</h2>'+meus.map(c=>link(`#/c/${c.id}`,esc(c.nome),progresso(idsDoCaderno(c.id)))).join('');
+  tela().innerHTML=h+(D.q.size?'':'<p class="cartao">Nenhuma questão ainda. <a href="#/importar">Importe suas questões.</a></p>');
 }
 async function telaCaderno(cid){
   const ids=idsDoCaderno(cid), c=D.c.get(cid), pos=(await pegar('config','pos:'+cid))?.valor;
-  tela().innerHTML=`<div class="cartao"><b>${esc(nomeDoCaderno(cid))}</b><div class="suave">${progresso(ids)}</div>
+  tela().innerHTML=`<div class="cartao"><b>${esc(nomeDoCaderno(cid))}</b><div class="suave">${progresso(ids)}</div><div class="suave">${porBanca(ids)}</div>
     ${c&&c.totalLotes>c.lotes.length?`<div class="alerta">Faltam lotes: recebidos ${c.lotes.join(', ')} de ${c.totalLotes}.</div>`:''}</div>
-    <div class="linha"><button class="pri" id="cont" ${ids.length?'':'disabled'}>▶ ${ids.includes(pos)?'Continuar':'Começar'}</button>
+    <div class="linha"><button class="pri" id="cont" ${ids.length?'':'disabled'}>▶ ${ids.includes(pos)||ids.some(i=>D.ultima.has(i))?'Continuar':'Começar'}</button>
       <button id="ini" ${ids.length?'':'disabled'}>Do início</button><button id="exp" ${ids.length?'':'disabled'}>📤 Exportar para resumir</button></div>
     ${c?`<h3>Gerenciar</h3><div class="linha"><button class="perigo" id="del">Apagar caderno</button><button class="perigo" id="delq">Apagar caderno e questões</button>
       ${c.totalLotes>1?c.lotes.map(l=>`<button class="perigo" data-lote="${l}">Apagar lote ${l}/${c.totalLotes}</button>`).join(''):''}</div>`:''}`;
   const $=s=>tela().querySelector(s);
-  $('#cont').onclick=()=>abrirCaderno(cid,ids.includes(pos)?pos:ids[0]);
+  $('#cont').onclick=()=>abrirCaderno(cid,ids.includes(pos)?pos:ids.find(i=>!D.ultima.has(i))||ids[0]);
   $('#ini').onclick=()=>abrirCaderno(cid,ids[0]);
   $('#exp').onclick=()=>baixarArquivo('resumir - '+nomeDoCaderno(cid),paraResumir(nomeDoCaderno(cid),ids));
   if(!c) return;
@@ -135,7 +101,7 @@ function telaExportar(){
 /* ----- Caderno de resumos ----- */
 let filtroResumo='';
 function telaResumos(){
-  const ops=[...D.c.values()].map(c=>`<option value="c:${c.id}">${esc(c.nome)}</option>`).join('');
+  const ops=[...D.c.values()].filter(c=>c.personalizado).map(c=>`<option value="c:${c.id}">${esc(c.nome)}</option>`).join('');
   const mats=MATERIAS.map(([m])=>`<option value="m:${m}">${m}</option>`).join('');
   const ass=Object.entries(ASSUNTOS).map(([c,a])=>`<option value="a:${c}">${esc(a.nome)}</option>`).join('');
   tela().innerHTML=`<label>Mostrar <select id="fil" style="max-width:100%"><option value="">Escolha…</option><optgroup label="Caderno">${ops}</optgroup><optgroup label="Matéria">${mats}</optgroup><optgroup label="Assunto">${ass}</optgroup></select></label><div id="lista"></div>`;
@@ -243,6 +209,7 @@ async function telaBackup(){
 async function telaAjuda(){
   const modo=(await pegar('config','caneta'))?.valor||'auto';
   tela().innerHTML=`<div class="cartao"><h3>Fluxo</h3><ol><li>Em <b>Importar → Questões</b>, escolha os arquivos (.json) e toque em <b>Importar</b>.</li><li>Resolva em <b>Cadernos</b>.</li><li>Use <b>Exportar para resumir</b>, envie ao Claude e importe o .md que voltar.</li></ol></div>
+    <div class="cartao"><h3>Estudo e revisões</h3><p>Em <b>Registrar estudo</b>, use o cronômetro ou digite o tempo. O registro agenda as revisões do assunto (1, 7 e 30 dias). Se o assunto já tem revisões marcadas, elas são mantidas.</p><p>Com o tipo <b>revisão</b>, ou em <b>Concluir</b>, a revisão da vez é dada como feita. Horas por dia, intervalos e dia fixo ficam em <b>Acompanhamento → Planejamento</b>.</p></div>
     <div class="cartao"><h3>Backup</h3><p>Os dados ficam só neste tablet. Limpar os dados do Chrome apaga tudo: exporte um backup pelo menos uma vez por semana. Atualizações do app não apagam nada.</p></div>
     <div class="cartao"><h3>Modo caneta</h3><p><b>Xiaomi:</b> só a caneta desenha, o dedo rola. <b>Simples:</b> um dedo desenha, dois rolam. <b>Automático:</b> começa como simples e muda ao detectar a caneta Xiaomi. Os riscos não são salvos.</p>
       <label>Tipo de caneta <select id="mc"><option value="auto">Automático</option><option value="simples">Caneta simples</option><option value="xiaomi">Caneta Xiaomi</option></select></label></div>
@@ -260,17 +227,18 @@ let fila=Promise.resolve();
 function rotear(){ return fila=fila.then(desenharRota).catch(e=>{ console.error(e); avisar('Erro: '+e.message); }); }
 async function desenharRota(){
   const [,r='',a,b]=location.hash.split('/');
-  await Crono.parar(); Caneta.sair(); document.querySelectorAll('dialog').forEach(d=>d.remove());
+  await Crono.parar(); clearInterval(relogio); Caneta.sair(); document.querySelectorAll('dialog').forEach(d=>d.remove());
   await carregar();
-  const titulos={'':'Kauan Estuda',cadernos:'Cadernos',c:'Caderno',q:'Questão',novo:'Caderno personalizado',exportar:'Exportar assunto',resumos:'Resumos',importar:'Importar',backup:'Backup',ajuda:'Ajuda'};
+  const titulos={'':'Kauan Estuda',registrar:'Registrar estudo',revisoes:'Revisões',hoje:'Hoje',acompanhar:'Acompanhamento',cadernos:'Cadernos',c:'Caderno',q:'Questão',novo:'Caderno personalizado',exportar:'Exportar assunto',resumos:'Resumos',importar:'Importar',backup:'Backup',ajuda:'Ajuda'};
   document.getElementById('titulo').textContent=titulos[r]??'Kauan Estuda';
   const v=document.getElementById('voltar'); v.hidden=r==='';
   const paraCadernos=['q','c','novo','exportar'].includes(r);
-  v.href=paraCadernos?'#/cadernos':'#/'; v.textContent=paraCadernos?'← Cadernos':'← Voltar';
+  v.href=paraCadernos?'#/cadernos':r==='revisoes'?'#/acompanhar':'#/'; v.textContent=paraCadernos?'← Cadernos':r==='revisoes'?'← Acompanhamento':'← Voltar';
   const id=a?decodeURIComponent(a):'';
   window.scrollTo(0,0);
   if(r==='cadernos') telaCadernos(); else if(r==='c') await telaCaderno(id); else if(r==='q') await telaQuestao(id,+b||0);
-  else if(r==='novo') telaNovo(); else if(r==='exportar') telaExportar(); else if(r==='resumos') telaResumos();
+  else if(r==='registrar') await telaRegistrar(id); else if(r==='revisoes') telaRevisoes(); else if(r==='hoje') telaHoje(id);
+  else if(r==='acompanhar') telaAcompanhar(a); else if(r==='novo') telaNovo(); else if(r==='exportar') telaExportar(); else if(r==='resumos') telaResumos();
   else if(r==='importar') telaImportar(a); else if(r==='backup') await telaBackup(); else if(r==='ajuda') await telaAjuda();
   else await telaInicio();
 }

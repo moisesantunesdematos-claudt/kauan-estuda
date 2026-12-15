@@ -54,3 +54,16 @@ dialog::backdrop{background:#0008}
 .lote{border-top:1px solid var(--borda);padding-top:8px}
 .lote span{overflow-wrap:anywhere}
 .abas .btn{flex:0 0 auto}
+
+.barra{height:10px;background:var(--borda);border-radius:99px;overflow:hidden}
+.barra i{display:block;height:100%;background:var(--cor)}
+.lb{margin:6px 0}
+.lb .linha{margin:2px 0}
+.vez{font-weight:700;color:var(--cor)}
+.aviso-txt{color:var(--err)}
+.colunas{display:flex;align-items:flex-end;gap:4px;margin-top:8px}
+.colunas div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:0;font-size:.7rem}
+.colunas i{width:80%;background:var(--cor);border-radius:4px 4px 0 0}
+.tab{width:100%;border-collapse:collapse}
+.tab td,.tab th{border-bottom:1px solid var(--borda);padding:6px;text-align:left}
+input[type=date]{max-width:100%}
