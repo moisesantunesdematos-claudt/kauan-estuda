@@ -197,7 +197,7 @@ async function telaBackup(){
 }
 async function telaAjuda(){
   const modo=(await pegar('config','caneta'))?.valor||'auto';
-  tela().innerHTML=`<div class="cartao"><h3>Fluxo</h3><ol><li>Em <b>Importar</b>, escolha os arquivos de questões (.json).</li><li>Resolva em <b>Cadernos</b>.</li><li>Use <b>Exportar para resumir</b>, envie ao Claude ou Gemini e importe o .md que voltar.</li></ol></div>
+  tela().innerHTML=`<div class="cartao"><h3>Fluxo</h3><ol><li>Em <b>Importar</b>, escolha os arquivos de questões (.json).</li><li>Resolva em <b>Cadernos</b>.</li><li>Use <b>Exportar para resumir</b>, envie ao Claude e importe o .md que voltar.</li></ol></div>
     <div class="cartao"><h3>Backup</h3><p>Os dados ficam só neste tablet. Limpar os dados do Chrome apaga tudo: exporte um backup pelo menos uma vez por semana. Atualizações do app não apagam nada.</p></div>
     <div class="cartao"><h3>Modo caneta</h3><p><b>Xiaomi:</b> só a caneta desenha, o dedo rola. <b>Simples:</b> um dedo desenha, dois rolam. <b>Automático:</b> começa como simples e muda ao detectar a caneta Xiaomi. Os riscos não são salvos.</p>
       <label>Tipo de caneta <select id="mc"><option value="auto">Automático</option><option value="simples">Caneta simples</option><option value="xiaomi">Caneta Xiaomi</option></select></label></div>

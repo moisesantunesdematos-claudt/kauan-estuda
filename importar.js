@@ -63,10 +63,12 @@ async function importarQuestoes(textos){
   const indexar=q=>{ (q.codigos||[]).forEach(c=>porCodigo.set(c,q.id)); if(chaveProva(q)) porProva.set(chaveProva(q),q.id); porTexto.set(chaveTexto(q),q.id); };
   questoes.forEach(indexar);
   const cadernos=new Map((await todos('cadernos')).map(c=>[c.id,c]));
-  const novas=[], tocados=new Set();
+  const novas=[], tocados=new Set(), apelidos=[];
   const nLote=b=>String(b.lote||'1/1').split('/').map(Number);
   blocos.sort((a,b)=>(nLote(a)[0]||1)-(nLote(b)[0]||1));
   for(const b of blocos){
+    // v2 usa os mesmos códigos com outro significado: só o v3 entra
+    if(b.formato!=='ima-questoes-v3'){ rel.recusadas.push(`${b.caderno||'Bloco sem nome'}: converta este arquivo antes (formato ${b.formato||'não informado'}; o app só aceita ima-questoes-v3)`); continue; }
     const alvos=[].concat(b.assunto_alvo||[]).map(s=>String(s).trim().toUpperCase()).filter(Boolean);
     const nome=nomeCaderno(b,alvos);
     const cid=hash(norm(nome)+'|'+[...alvos].sort().join(','));
@@ -88,6 +90,7 @@ async function importarQuestoes(textos){
         rel.existentes++;
         const o=questoes.get(id);
         if(q.codigo && !(o.codigos||=[]).includes(q.codigo)){ o.codigos.push(q.codigo); indexar(o); novas.push(o); }
+        if(q.codigo && q.codigo!==id) apelidos.push([q.codigo,id]);
       }else{
         id=q.codigo || 'k'+hash(chaveProva(q) || chaveTexto(q));
         while(questoes.has(id)) id+='x';
@@ -103,7 +106,11 @@ async function importarQuestoes(textos){
     cad.totalLotes=Math.max(cad.totalLotes,total||1);
     cadernos.set(cid,cad); tocados.add(cid);
   }
-  await transacao([...novas.map(q=>['questoes',q]), ...[...tocados].map(c=>['cadernos',cadernos.get(c)])]);
+  // resumo que chegou antes, ligado ao código da repetida, passa para a questão que ficou
+  const resumos=new Map((await todos('resumos')).map(r=>[r.qid,r])), mover=[];
+  for(const [codigo,id] of apelidos){ const r=resumos.get(codigo);
+    if(r && !resumos.has(id)){ resumos.set(id,r); resumos.delete(codigo); mover.push(['resumos',{...r,qid:id}],['resumos',codigo,true]); } }
+  await transacao([...novas.map(q=>['questoes',q]), ...[...tocados].map(c=>['cadernos',cadernos.get(c)]), ...mover]);
   tocados.forEach(id=>{
     const c=cadernos.get(id); rel.cadernos.add(c.nome);
     const falta=Array.from({length:c.totalLotes},(_,i)=>i+1).filter(n=>!c.lotes.includes(n));
