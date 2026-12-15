@@ -29,9 +29,14 @@ function validar(q){
   if(!String(q.enunciado??'').trim()) return 'sem enunciado';
   const alts={};
   for(const [k,v] of Object.entries(q.alternativas||{})) if(String(v??'').trim()) alts[k.trim().toUpperCase()]=String(v).trim();
+  // certo/errado vira sempre C = Certo, E = Errado
+  const vals=Object.values(alts).map(norm).sort().join(' ');
+  const ce=vals==='certo errado';
+  if(ce){ Object.keys(alts).forEach(k=>delete alts[k]); alts.C='Certo'; alts.E='Errado'; }
   const letras=Object.keys(alts).sort().join('');
-  if(letras!=='ABCD' && letras!=='ABCDE') return 'precisa ter alternativas A–D ou A–E';
-  const gab=String(q.gabarito??'').trim().toUpperCase();
+  if(!ce && letras!=='ABCD' && letras!=='ABCDE') return 'precisa ter alternativas A–D, A–E ou Certo/Errado';
+  let gab=String(q.gabarito??'').trim().toUpperCase();
+  if(ce && (gab==='CERTO'||gab==='ERRADO')) gab=gab[0];
   if(!alts[gab]) return 'gabarito inválido: '+(gab||'vazio');
   return {codigo:q.codigo?String(q.codigo).trim():null, assunto, banca:String(q.banca??'').trim(), ano:Number(q.ano)||null,
     orgao:q.orgao??null, cargo:q.cargo??null, numero:q.numero??null, enunciado:String(q.enunciado).trim(),
@@ -54,6 +59,7 @@ async function importarQuestoes(textos){
   const blocos=[];
   for(const [origem,texto] of textos){
     const r=extrairJSON(texto);
+    r.blocos.forEach(b=>b._arquivo=origem);
     blocos.push(...r.blocos);
     r.falhas.forEach(f=>rel.recusadas.push(`${origem}: JSON ilegível (${f})`));
     if(!r.blocos.length && !r.falhas.length) rel.recusadas.push(`${origem}: nenhum bloco de questões`);
@@ -103,6 +109,7 @@ async function importarQuestoes(textos){
     });
     if(!usados) continue;
     if(!cad.lotes.includes(lote)) cad.lotes.push(lote);
+    (cad.arqs||={})[lote]={arquivo:b._arquivo,em:Date.now()};
     cad.totalLotes=Math.max(cad.totalLotes,total||1);
     cadernos.set(cid,cad); tocados.add(cid);
   }
@@ -120,12 +127,12 @@ async function importarQuestoes(textos){
 }
 
 /* ===== Resumos ===== */
-const CAB_RESUMO=/^\s*(?:#+\s*)?\*{0,2}\s*(?:Quest[ãa]o\s*\d*\s*)?\[\s*([^\]]+?)\s*\]\s*[-–—−:]\s*Gabarito\s*:?\s*\*{0,2}\s*([A-E])\b.*$/i;
+const CAB_RESUMO=/^\s*(?:#+\s*)?\*{0,2}\s*(?:Quest[ãa]o\s*\d*\s*)?\[\s*([^\]]+?)\s*\]\s*[-–—−:]\s*Gabarito\s*:?\s*\*{0,2}\s*(Certo|Errado|[A-E])\b.*$/i;
 function lerResumos(texto){
   const lista=[]; let atual=null, contexto='';
   for(const linha of texto.replace(/\r/g,'').split('\n')){
     const m=linha.match(CAB_RESUMO), c=linha.match(/^\s*(?:#+\s*)?\*{0,2}(ASSUNTO|CADERNO)\s*:\s*(.+?)\*{0,2}\s*$/i);
-    if(m){ atual={qid:m[1],gabarito:m[2].toUpperCase(),contexto,linhas:[]}; lista.push(atual); }
+    if(m){ atual={qid:m[1],gabarito:m[2][0].toUpperCase(),contexto,linhas:[]}; lista.push(atual); }
     else if(c){ contexto=c[2].trim(); atual=null; }
     else if(atual && !/^\s*-{3,}\s*$/.test(linha)) atual.linhas.push(linha);
   }

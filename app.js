@@ -77,16 +77,22 @@ async function telaCaderno(cid){
   $('#ini').onclick=()=>abrirCaderno(cid,ids[0]);
   $('#exp').onclick=()=>baixarArquivo('resumir - '+nomeDoCaderno(cid),paraResumir(nomeDoCaderno(cid),ids));
   if(!c) return;
-  const emOutros=id=>[...D.c.values()].some(o=>o.id!==cid&&o.itens.some(x=>x.qid===id));
-  $('#del').onclick=async()=>{ if(!confirm(`Apagar o caderno "${c.nome}"? As questões continuam guardadas.`)) return; await apagar('cadernos',cid); location.hash='#/cadernos'; };
-  $('#delq').onclick=async()=>{ if(!confirm(`Apagar o caderno "${c.nome}" e as questões que só existem nele?`)) return;
-    await transacao([['cadernos',cid,true],...ids.filter(i=>!emOutros(i)).map(i=>['questoes',i,true])]); location.hash='#/cadernos'; };
+  $('#del').onclick=async()=>{ if(!confirm(`Apagar o caderno "${c.nome}"? As questões continuam guardadas.`)) return; await apagarCaderno(c,false); location.hash='#/cadernos'; };
+  $('#delq').onclick=async()=>{ if(!confirm(`Apagar o caderno "${c.nome}" e as questões que só existem nele?`)) return; await apagarCaderno(c,true); location.hash='#/cadernos'; };
   tela().querySelectorAll('[data-lote]').forEach(b=>b.onclick=async()=>{
     const l=+b.dataset.lote; if(!confirm(`Apagar o lote ${l} e as questões que só existem nele?`)) return;
-    const saem=c.itens.filter(x=>x.lote===l&&!emOutros(x.qid)).map(x=>['questoes',x.qid,true]);
-    c.itens=c.itens.filter(x=>x.lote!==l); c.lotes=c.lotes.filter(x=>x!==l);
-    await transacao([...saem,c.itens.length?['cadernos',c]:['cadernos',cid,true]]); rotear();
+    await apagarLote(c,l); rotear();
   });
+}
+const soDele = (c,qid) => ![...D.c.values()].some(o=>o.id!==c.id&&o.itens.some(x=>x.qid===qid));
+async function apagarCaderno(c,comQuestoes){
+  const saem=comQuestoes?c.itens.filter(x=>soDele(c,x.qid)).map(x=>['questoes',x.qid,true]):[];
+  await transacao([['cadernos',c.id,true],...saem]); await carregar();
+}
+async function apagarLote(c,l){
+  const saem=c.itens.filter(x=>x.lote===l&&soDele(c,x.qid)).map(x=>['questoes',x.qid,true]);
+  c.itens=c.itens.filter(x=>x.lote!==l); c.lotes=c.lotes.filter(x=>x!==l); delete c.arqs?.[l];
+  await transacao([...saem,c.itens.length?['cadernos',c]:['cadernos',c.id,true]]); await carregar();
 }
 function telaNovo(){
   tela().innerHTML=`<form id="f"><label>Nome<br><input type="text" name="nome" placeholder="Meu caderno"></label>
@@ -142,7 +148,7 @@ function telaResumos(){
     lista.append(el(`<p class="suave">${com.length} resumos em ${ids.length} questões</p>`));
     com.forEach(id=>{
       const q=D.q.get(id);
-      const item=el(`<section><button class="btn">Abrir questão · ${esc(q.banca)} ${q.ano||''} · Gabarito ${gab(q)}</button></section>`);
+      const item=el(`<section><button class="btn">Abrir questão · ${esc(q.banca)} ${q.ano||''} · Gabarito ${rotulo(q,gab(q))}</button></section>`);
       item.querySelector('button').onclick=()=>location.hash=`#/q/uma-${encodeURIComponent(id)}/0`;
       item.append(blocoResumo(q)); lista.append(item);
     });
@@ -151,24 +157,63 @@ function telaResumos(){
 }
 
 /* ----- Importar ----- */
-function telaImportar(){
-  tela().innerHTML=`<div class="cartao"><p><b>Questões</b> (.json) e <b>resumos</b> (.md): pode escolher vários arquivos juntos.</p>
-      <input type="file" id="arq" multiple accept=".json,.md,.txt,application/json,text/markdown,text/plain"></div>
-    <div class="cartao"><p>Ou cole o texto:</p><textarea id="colado"></textarea><button class="pri" id="ok">Importar texto colado</button></div><div id="rel"></div>`;
-  const rodar=async textos=>{
-    const rel=document.getElementById('rel'); rel.innerHTML='<p>Importando…</p>';
+function telaImportar(aba){
+  aba=['resumos','gerenciar'].includes(aba)?aba:'questoes';
+  const abas=`<div class="linha abas">${[['questoes','Questões (JSON)'],['resumos','Resumos (texto)'],['gerenciar','Gerenciar']]
+    .map(([k,r])=>`<a class="btn ${aba===k?'pri':''}" href="#/importar/${k}">${r}</a>`).join('')}</div>`;
+  if(aba==='gerenciar') return telaGerenciar(abas);
+  const q=aba==='questoes';
+  tela().innerHTML=abas+`<div class="cartao">
+      <p><b>${q?'Arquivos .json':'Arquivos .md / .txt'}</b> (pode escolher vários)</p>
+      <input type="file" id="arq" multiple accept="${q?'.json,application/json,text/plain':'.md,.txt,text/plain,text/markdown'}">
+      <p>…ou cole aqui</p><textarea id="colado"></textarea>
+      <div class="linha"><button class="pri" id="ok">Importar</button></div></div><div id="rel"></div>`;
+  const $=s=>tela().querySelector(s);
+  $('#ok').onclick=async()=>{
+    const arquivos=[...$('#arq').files], colado=$('#colado').value, rel=$('#rel'), botao=$('#ok');
+    if(!arquivos.length && !colado.trim()){ avisar('Escolha arquivos ou cole o texto'); return; }
+    botao.disabled=true;
+    const textos=[], falhas=[];
+    // um arquivo de cada vez: se um falhar, os outros entram e o nome dele aparece
+    for(const [i,f] of arquivos.entries()){
+      rel.innerHTML=`<p>Lendo arquivo ${i+1} de ${arquivos.length}: ${esc(f.name)}</p>`;
+      try{ textos.push([f.name,await lerArquivo(f)]); }
+      catch(e){ falhas.push(`${f.name}: o tablet não entregou o arquivo (${e.name}). Baixe-o para o aparelho e tente de novo.`); }
+    }
+    if(colado.trim()) textos.push(['Texto colado',colado]);
+    rel.innerHTML='<p>Importando…</p>';
     try{
-      const {rq,rr,nada}=await importarTexto(textos); let h='';
+      const {rq,rr,nada}=await importarTexto(textos); let h=falhas.map(n=>`<div class="alerta">${esc(n)}</div>`).join('');
       if(rq) h+=`<div class="cartao"><b>Questões:</b> ${rq.importadas} importadas · ${rq.existentes} já existiam · ${rq.recusadas.length} recusadas
-        ${[...rq.cadernos].map(n=>`<div>📚 ${esc(n)}</div>`).join('')}${rq.faltam.map(n=>`<div class="alerta">${esc(n)}</div>`).join('')}${rq.recusadas.map(n=>`<div class="alerta">${esc(n)}</div>`).join('')}</div>`;
+        ${rq.recusadas.map(n=>`<div class="alerta">${esc(n)}</div>`).join('')}${rq.faltam.map(n=>`<div class="alerta">${esc(n)}</div>`).join('')}${[...rq.cadernos].map(n=>`<div>📚 ${esc(n)}</div>`).join('')}</div>`;
       if(rr) h+=`<div class="cartao"><b>Resumos:</b> ${rr.ligados} ligados · ${rr.semQuestao} sem questão · ${rr.repetidos} repetidos · ${rr.divergentes.length} gabarito divergente
         ${rr.divergentes.length?`<div class="alerta">⚠️ Gabarito diferente em: ${rr.divergentes.map(esc).join(', ')}</div>`:''}</div>`;
       nada.forEach(n=>h+=`<div class="alerta">${esc(n)}: não reconheci questões nem resumos.</div>`);
-      rel.innerHTML=h; await carregar();
+      rel.innerHTML=`<p><b>Arquivos lidos: ${textos.length-(colado.trim()?1:0)} de ${arquivos.length}</b></p>`+h;
+      $('#arq').value=''; $('#colado').value=''; await carregar();
     }catch(e){ rel.innerHTML=`<div class="alerta">Não foi possível importar; nada foi alterado. ${esc(e.message)}</div>`; }
+    botao.disabled=false; rel.scrollIntoView({block:'nearest'});
   };
-  document.getElementById('arq').onchange=async e=>{ const t=await Promise.all([...e.target.files].map(async f=>[f.name,await f.text()])); e.target.value=''; rodar(t); };
-  document.getElementById('ok').onclick=()=>{ const t=document.getElementById('colado').value; if(t.trim()) rodar([['Texto colado',t]]); };
+}
+async function lerArquivo(f){
+  try{ return await f.text(); }
+  catch(e){ await new Promise(ok=>setTimeout(ok,800)); return await f.text(); }
+}
+function telaGerenciar(abas){
+  const cads=[...D.c.values()].filter(c=>!c.personalizado).sort((a,b)=>b.criado-a.criado || a.nome.localeCompare(b.nome,'pt'));
+  tela().innerHTML=abas+(cads.map(c=>`<div class="cartao"><div class="linha entre"><b>${esc(c.nome)}</b><button class="perigo" data-cad="${c.id}">Apagar caderno</button></div>
+    <div class="suave">${c.itens.length} questões</div>
+    ${[...c.lotes].sort((a,b)=>a-b).map(l=>{ const a=c.arqs?.[l];
+      return `<div class="linha entre lote"><span>Lote ${l}/${c.totalLotes} <span class="suave">${c.itens.filter(x=>x.lote===l).length} questões${a?` · ${new Date(a.em).toLocaleDateString('pt-BR')} · ${esc(a.arquivo)}`:''}</span></span>
+        <button class="perigo" data-cad="${c.id}" data-l="${l}">Apagar lote</button></div>`; }).join('')}</div>`).join('') || '<p class="cartao">Nenhum caderno importado.</p>');
+  tela().querySelectorAll('[data-cad]').forEach(b=>b.onclick=()=>{
+    const c=D.c.get(b.dataset.cad), l=+b.dataset.l;
+    const d=janela(`<h3>${l?'Apagar lote '+l:'Apagar caderno'}</h3><p><b>${esc(c.nome)}</b></p>
+      <div class="linha">${l?'':'<button class="perigo" data-so>Só o caderno</button>'}<button class="perigo" data-q>${l?'Lote':'Caderno'} e questões</button></div>`);
+    const fazer=async f=>{ d.close(); const y=scrollY; await f(); telaGerenciar(abas); scrollTo(0,y); };
+    d.querySelector('[data-q]').onclick=()=>fazer(()=>l?apagarLote(c,l):apagarCaderno(c,true));
+    if(!l) d.querySelector('[data-so]').onclick=()=>fazer(()=>apagarCaderno(c,false));
+  });
 }
 
 /* ----- Backup ----- */
@@ -197,7 +242,7 @@ async function telaBackup(){
 }
 async function telaAjuda(){
   const modo=(await pegar('config','caneta'))?.valor||'auto';
-  tela().innerHTML=`<div class="cartao"><h3>Fluxo</h3><ol><li>Em <b>Importar</b>, escolha os arquivos de questões (.json).</li><li>Resolva em <b>Cadernos</b>.</li><li>Use <b>Exportar para resumir</b>, envie ao Claude e importe o .md que voltar.</li></ol></div>
+  tela().innerHTML=`<div class="cartao"><h3>Fluxo</h3><ol><li>Em <b>Importar → Questões</b>, escolha os arquivos (.json) e toque em <b>Importar</b>.</li><li>Resolva em <b>Cadernos</b>.</li><li>Use <b>Exportar para resumir</b>, envie ao Claude e importe o .md que voltar.</li></ol></div>
     <div class="cartao"><h3>Backup</h3><p>Os dados ficam só neste tablet. Limpar os dados do Chrome apaga tudo: exporte um backup pelo menos uma vez por semana. Atualizações do app não apagam nada.</p></div>
     <div class="cartao"><h3>Modo caneta</h3><p><b>Xiaomi:</b> só a caneta desenha, o dedo rola. <b>Simples:</b> um dedo desenha, dois rolam. <b>Automático:</b> começa como simples e muda ao detectar a caneta Xiaomi. Os riscos não são salvos.</p>
       <label>Tipo de caneta <select id="mc"><option value="auto">Automático</option><option value="simples">Caneta simples</option><option value="xiaomi">Caneta Xiaomi</option></select></label></div>
@@ -226,7 +271,7 @@ async function desenharRota(){
   window.scrollTo(0,0);
   if(r==='cadernos') telaCadernos(); else if(r==='c') await telaCaderno(id); else if(r==='q') await telaQuestao(id,+b||0);
   else if(r==='novo') telaNovo(); else if(r==='exportar') telaExportar(); else if(r==='resumos') telaResumos();
-  else if(r==='importar') telaImportar(); else if(r==='backup') await telaBackup(); else if(r==='ajuda') await telaAjuda();
+  else if(r==='importar') telaImportar(a); else if(r==='backup') await telaBackup(); else if(r==='ajuda') await telaAjuda();
   else await telaInicio();
 }
 async function iniciarApp(){

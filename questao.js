@@ -18,6 +18,8 @@ async function carregar(){
   D.ultima=new Map(); a.forEach(x=>D.ultima.set(x.qid,x));   // última resposta de cada questão
 }
 const gab = q => D.m.get(q.id)?.gab?.letra || q.gabarito;
+const ehCE = q => q.alternativas.C==='Certo' && q.alternativas.E==='Errado';
+const rotulo = (q,l) => ehCE(q) ? q.alternativas[l]||l : l;
 const acertou = resp => { const q=D.q.get(resp.qid); return q && resp.letra===gab(q); };
 const errada = id => D.ultima.has(id) && !acertou(D.ultima.get(id));
 const paraRevisar = id => !!(D.m.get(id)?.estrela || D.m.get(id)?.chute);
@@ -85,7 +87,7 @@ function blocoResumo(q){
   const r=D.r.get(q.id);
   const caixa=el('<div class="cartao resumo"></div>');
   if(!r){ caixa.innerHTML='<p class="suave">Esta questão ainda não tem resumo.</p>'; return caixa; }
-  if(r.gabarito!==gab(q)) caixa.append(el(`<div class="alerta">⚠️ O resumo indica gabarito ${esc(r.gabarito)}, mas a questão está com ${esc(gab(q))}.</div>`));
+  if(r.gabarito!==gab(q)) caixa.append(el(`<div class="alerta">⚠️ O resumo indica gabarito ${esc(rotulo(q,r.gabarito))}, mas a questão está com ${esc(rotulo(q,gab(q)))}.</div>`));
   caixa.append(el(`<div>${md(r.texto)}</div>`));
   const ref=remissao(r);
   if(ref){
@@ -114,7 +116,7 @@ async function telaQuestao(cid,idx){
       <button id="estrela"></button><button id="card">🃏 Criar flashcard</button><button id="trocar">🔁 Alterar gabarito</button></div>
     ${q.desatualizada?'<div class="alerta">⚠️ Questão desatualizada.</div>':''}
     ${q.alerta?`<div class="alerta">⚠️ ${esc(q.alerta)}</div>`:''}
-    ${m.gab?`<div class="alerta">Gabarito alterado por você (original: ${esc(q.gabarito)}).${m.gab.motivo?' Motivo: '+esc(m.gab.motivo):''}</div>`:''}
+    ${m.gab?`<div class="alerta">Gabarito alterado por você (original: ${esc(rotulo(q,q.gabarito))}).${m.gab.motivo?' Motivo: '+esc(m.gab.motivo):''}</div>`:''}
     ${ant?`<p class="suave">Última resposta: ${acertou(ant)?'✅ certa':'❌ errada'}${ant.chute?' (chute)':''}.</p>`:''}
     <div class="areaCaneta" id="area"><div class="cartao enunciado">${esc(q.enunciado)}</div><div id="alts"></div></div>
     <label class="op"><input type="checkbox" id="chutei"> Chutei</label>
@@ -125,7 +127,7 @@ async function telaQuestao(cid,idx){
   const $=s=>tela().querySelector(s);
   let escolha=null, resposta=null;
   for(const [l,t] of Object.entries(q.alternativas)){
-    const linha=el(`<div class="alt"><button class="tesoura" aria-label="Eliminar alternativa ${l}">✂️</button><button class="opc" data-l="${l}"><b>${l})</b> ${esc(t)}</button></div>`);
+    const linha=el(`<div class="alt"><button class="tesoura" aria-label="Eliminar alternativa ${l}" ${ehCE(q)?'hidden':''}>✂️</button><button class="opc" data-l="${l}">${ehCE(q)?'':`<b>${l})</b> `}${esc(t)}</button></div>`);
     linha.querySelector('.tesoura').onclick=()=>linha.classList.toggle('cortada');
     linha.querySelector('.opc').onclick=()=>{ if(resposta) return; escolha=l; tela().querySelectorAll('.opc').forEach(o=>o.classList.toggle('marcada',o.dataset.l===l)); $('#responder').disabled=false; };
     $('#alts').append(linha);
@@ -140,7 +142,7 @@ async function telaQuestao(cid,idx){
     $('#responder').disabled=true;
     const certo=acertou(resposta), res=$('#resultado');
     tela().querySelectorAll('.opc').forEach(o=>{ if(o.dataset.l===gab(q)) o.classList.add('certo'); else if(o.dataset.l===escolha) o.classList.add('errado'); });
-    res.append(el(`<div class="cartao ${certo?'certo':'errado'}"><b>${certo?'✅ Certo!':'❌ Errado.'}</b> Gabarito: ${gab(q)}${chute?' · marcada para revisar':''}</div>`));
+    res.append(el(`<div class="cartao ${certo?'certo':'errado'}"><b>${certo?'✅ Certo!':'❌ Errado.'}</b> Gabarito: ${rotulo(q,gab(q))}${chute?' · marcada para revisar':''}</div>`));
     if(!certo){
       const mot=el('<div class="linha"><span>Motivo:</span></div>');
       ['não sabia','confundi','desatenção','chute'].forEach(t=>{ const b=el(`<button>${t}</button>`); b.onclick=async()=>{ resposta.motivo=t; await gravar('respostas',resposta); mot.querySelectorAll('button').forEach(x=>x.classList.toggle('pri',x===b)); }; mot.append(b); });
@@ -160,7 +162,7 @@ async function telaQuestao(cid,idx){
   };
   $('#trocar').onclick=()=>{
     const d=janela(`<h3>Alterar gabarito</h3><p>Original: <b>${esc(q.gabarito)}</b></p>
-      <label>Novo gabarito <select data-g>${Object.keys(q.alternativas).map(l=>`<option ${l===gab(q)?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>Novo gabarito <select data-g>${Object.keys(q.alternativas).map(l=>`<option value="${l}" ${l===gab(q)?'selected':''}>${rotulo(q,l)}</option>`).join('')}</select></label>
       <label>Motivo (opcional)<input type="text" data-mo placeholder="ex.: lei desatualizada" value="${esc(m.gab?.motivo||'')}"></label>
       <div class="linha"><button class="pri" data-s>Salvar</button>${m.gab?'<button data-u>Desfazer alteração</button>':''}</div>`);
     const aplicar=async g=>{ await marcar(q.id,{gab:g}); d.close(); avisar('Acertos e erros recalculados.'); rotear(); };
