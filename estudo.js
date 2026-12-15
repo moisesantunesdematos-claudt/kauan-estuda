@@ -145,7 +145,7 @@ async function telaInicio(){
       ${link('#/simulado','📝 Simulados','60 questões')}
       ${link('#/hoje','📅 Hoje',`${dur(feito.seg)} · ${feito.q} questões`)}
       ${link('#/c/erros','❌ Caderno de erros',`${erros} questões para refazer`)}
-      ${link('#/midias','🎬 Vídeos, áudios e anotações','links e notas por assunto')}
+      ${link('#/notas','🗒️ Anotações','notas por assunto')}
       ${link('#/favoritos','♥ Favoritos',`${D.fav.size} itens`)}
       ${link('#/busca','🔎 Busca','questões, resumos e anotações')}
     </div>

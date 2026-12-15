@@ -1,4 +1,4 @@
-/* ===== Etapa 3: flashcards, simulados, lei seca, mídias, anotações, busca e favoritos ===== */
+/* ===== Etapa 3: flashcards, simulados, lei seca, anotações, busca e favoritos ===== */
 const porMateria = fn => MATERIAS.map(([m,,l])=>{ const h=l.map(([c,n])=>fn(c,n)).filter(Boolean).join(''); return h?`<h2>${m}</h2>${h}`:''; }).join('');
 const temQuestao = a => [...D.q.values()].some(q=>q.assunto===a);
 
@@ -292,37 +292,23 @@ async function telaLei(id){
   document.getElementById('troca').onclick=async()=>{ if(!confirm('Trocar o texto apaga as marcações e os artigos lidos desta lei.')) return; await apagar('leis',id); telaLei(id); };
 }
 
-/* ----- Vídeos, áudios e anotações ----- */
-async function telaMidias(aba){
-  aba=aba==='notas'?'notas':'links';
-  const lista=await todos(aba==='notas'?'anotacoes':'links');
-  const abas=`<div class="linha abas">${[['links','Vídeos e áudios'],['notas','Anotações']].map(([k,r])=>`<a class="btn ${aba===k?'pri':''}" href="#/midias/${k}">${r}</a>`).join('')}<button id="novo">➕ Novo</button></div>`;
-  tela().innerHTML=abas+(porMateria((c,n)=>{ const l=lista.filter(x=>x.assunto===c); return l.length?`<h3>${esc(n)}</h3>`+l.map(x=>aba==='notas'
-      ?`<div class="cartao"><b>${esc(x.titulo)}</b><div class="enunciado">${esc(x.texto)}</div><div class="linha"><button data-e="${x.n}">Editar</button><button class="perigo" data-x="${x.n}">Apagar</button></div></div>`
-      :`<div class="cartao"><b>${x.tipo==='áudio'?'🎧':'🎬'} ${esc(x.titulo)}</b><div class="suave enunciado">${esc(x.url)}</div><div class="linha"><button class="pri" data-p="${x.n}">▶ Abrir e cronometrar</button><a class="btn" href="${esc(x.url)}" target="_blank" rel="noopener">Abrir</a><button data-e="${x.n}">Editar</button><button class="perigo" data-x="${x.n}">Apagar</button></div></div>`).join(''):''; })||'<p class="cartao">Nada guardado ainda.</p>');
-  const loja_=aba==='notas'?'anotacoes':'links', achar=n=>lista.find(x=>x.n===+n);
+/* ----- Anotações por assunto ----- */
+async function telaNotas(){
+  const lista=await todos('anotacoes');
+  tela().innerHTML='<div class="linha"><button class="pri" id="novo">➕ Nova anotação</button></div>'+
+    (porMateria((c,n)=>{ const l=lista.filter(x=>x.assunto===c); return l.length?`<h3>${esc(n)}</h3>`+l.map(x=>`<div class="cartao"><b>${esc(x.titulo)}</b><div class="enunciado">${esc(x.texto)}</div><div class="linha"><button data-e="${x.n}">Editar</button><button class="perigo" data-x="${x.n}">Apagar</button></div></div>`).join(''):''; })||'<p class="cartao">Nenhuma anotação ainda.</p>');
   const editar=x=>{
-    const d=janela(`<h3>${aba==='notas'?'Anotação':'Vídeo ou áudio'}</h3><label>Assunto<br><select data-a style="max-width:100%">${opAssuntos(x.assunto)}</select></label>
-      ${aba==='links'?`<label>Tipo <select data-tp><option value="videoaula" ${x.tipo!=='áudio'?'selected':''}>vídeo</option><option value="áudio" ${x.tipo==='áudio'?'selected':''}>áudio</option></select></label>`:''}
+    const d=janela(`<h3>Anotação</h3><label>Assunto<br><select data-a style="max-width:100%">${opAssuntos(x.assunto)}</select></label>
       <label>Título<br><input type="text" data-t value="${esc(x.titulo||'')}" style="width:100%"></label>
-      <label>${aba==='notas'?'Texto<textarea data-c style="min-height:180px">'+esc(x.texto||'')+'</textarea>':'Endereço (link)<br><input type="text" data-c value="'+esc(x.url||'')+'" style="width:100%">'}</label><button class="pri" data-s>Salvar</button>`);
+      <label>Texto<textarea data-c style="min-height:180px">${esc(x.texto||'')}</textarea></label><button class="pri" data-s>Salvar</button>`);
     d.querySelector('[data-s]').onclick=async()=>{
-      const c=d.querySelector('[data-c]').value.trim(), n={...x,assunto:d.querySelector('[data-a]').value,titulo:d.querySelector('[data-t]').value.trim()};
-      if(!c) return avisar(aba==='notas'?'Escreva a anotação.':'Cole o link.');
-      if(aba==='notas'){ n.texto=c; n.titulo||=c.slice(0,40); n.data=Date.now(); }
-      else{ if(!/^https?:\/\//i.test(c)) return avisar('O link precisa começar com http.'); n.url=c; n.titulo||=c; n.tipo=d.querySelector('[data-tp]').value; }
-      await gravar(loja_,n); d.close(); telaMidias(aba);
+      const c=d.querySelector('[data-c]').value.trim(); if(!c) return avisar('Escreva a anotação.');
+      await gravar('anotacoes',{...x,assunto:d.querySelector('[data-a]').value,titulo:d.querySelector('[data-t]').value.trim()||c.slice(0,40),texto:c,data:Date.now()}); d.close(); telaNotas();
     };
   };
   document.getElementById('novo').onclick=()=>editar({assunto:'LP'});
-  tela().querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>editar(achar(b.dataset.e)));
-  tela().querySelectorAll('[data-x]').forEach(b=>b.onclick=async()=>{ if(!confirm('Apagar?')) return; await apagar(loja_,+b.dataset.x); telaMidias(aba); });
-  tela().querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{
-    const x=achar(b.dataset.p); window.open(x.url,'_blank','noopener');
-    if(!(await pegar('config','estudando'))?.valor) await gravar('config',{chave:'estudando',valor:{ini:Date.now(),acum:0,assunto:x.assunto,tipo:x.tipo,data:hoje(),app:tempoApp(hoje(),x.assunto),doAssunto:x.assunto}});
-    else avisar('Já havia um estudo em andamento; o cronômetro continua nele.');
-    location.hash='#/registrar';
-  });
+  tela().querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>editar(lista.find(x=>x.n===+b.dataset.e)));
+  tela().querySelectorAll('[data-x]').forEach(b=>b.onclick=async()=>{ if(!confirm('Apagar esta anotação?')) return; await apagar('anotacoes',+b.dataset.x); telaNotas(); });
 }
 
 /* ----- Busca ----- */
@@ -341,7 +327,7 @@ async function telaBusca(){
     const item=(id,q,t)=>link('#/q/uma-'+encodeURIComponent(id)+'/0',esc(nomeAssunto(q.assunto))+' · '+esc(q.banca)+' '+(q.ano||''),corte(t));
     r.innerHTML=`<h2>Questões (${qs.length})</h2>${qs.slice(0,40).map(q=>item(q.id,q,q.enunciado)).join('')}${qs.length>40?'<p class="suave">Mostrando 40. Escreva mais uma palavra para refinar.</p>':''}
       <h2>Resumos (${rs.length})</h2>${rs.slice(0,40).map(x=>item(x.qid,D.q.get(x.qid),x.texto)).join('')}
-      <h2>Anotações (${ns.length})</h2>${ns.map(n=>link('#/midias/notas',esc(n.titulo),corte(n.texto))).join('')}`;
+      <h2>Anotações (${ns.length})</h2>${ns.map(n=>link('#/notas',esc(n.titulo),corte(n.texto))).join('')}`;
   };
   let espera; cx.oninput=()=>{ clearTimeout(espera); espera=setTimeout(buscar,300); }; buscar();
 }

@@ -234,7 +234,7 @@ async function desenharRota(){
   document.onselectionchange=null;
   await Crono.parar(); clearInterval(relogio); Caneta.sair(); document.querySelectorAll('dialog').forEach(d=>d.remove());
   await carregar();
-  const titulos={'':'Kauan Estuda',flashcards:'Flashcards',baralho:'Baralho',estudar:'Estudar cartões',exportarf:'Exportar para flashcards',simulado:'Simulado',resultado:'Resultado',leis:'Lei seca',lei:'Lei seca',midias:'Mídias e anotações',busca:'Busca',favoritos:'Favoritos',registrar:'Registrar estudo',revisoes:'Revisões',hoje:'Hoje',acompanhar:'Acompanhamento',cadernos:'Cadernos',c:'Caderno',q:'Questão',novo:'Caderno personalizado',exportar:'Exportar assunto',resumos:'Resumos',importar:'Importar',backup:'Backup',ajuda:'Ajuda'};
+  const titulos={'':'Kauan Estuda',flashcards:'Flashcards',baralho:'Baralho',estudar:'Estudar cartões',exportarf:'Exportar para flashcards',simulado:'Simulado',resultado:'Resultado',leis:'Lei seca',lei:'Lei seca',notas:'Anotações',busca:'Busca',favoritos:'Favoritos',registrar:'Registrar estudo',revisoes:'Revisões',hoje:'Hoje',acompanhar:'Acompanhamento',cadernos:'Cadernos',c:'Caderno',q:'Questão',novo:'Caderno personalizado',exportar:'Exportar assunto',resumos:'Resumos',importar:'Importar',backup:'Backup',ajuda:'Ajuda'};
   document.getElementById('titulo').textContent=titulos[r]??'Kauan Estuda';
   const v=document.getElementById('voltar'); v.hidden=r==='';
   const paraCadernos=['q','c','novo','exportar'].includes(r);
@@ -246,7 +246,7 @@ async function desenharRota(){
   else if(r==='registrar') await telaRegistrar(id,b?decodeURIComponent(b):'');
   else if(r==='flashcards') telaFlashcards(); else if(r==='baralho') telaBaralho(id); else if(r==='estudar') telaEstudar(id); else if(r==='exportarf') telaExportarCartoes();
   else if(r==='simulado') await telaSimulado(); else if(r==='resultado') await telaResultado(id); else if(r==='leis') await telaLeis(); else if(r==='lei') await telaLei(id);
-  else if(r==='midias') await telaMidias(a); else if(r==='busca') await telaBusca(); else if(r==='favoritos') await telaFavoritos(); else if(r==='revisoes') telaRevisoes(); else if(r==='hoje') telaHoje(id);
+  else if(r==='notas') await telaNotas(); else if(r==='busca') await telaBusca(); else if(r==='favoritos') await telaFavoritos(); else if(r==='revisoes') telaRevisoes(); else if(r==='hoje') telaHoje(id);
   else if(r==='acompanhar') telaAcompanhar(a); else if(r==='novo') telaNovo(); else if(r==='exportar') telaExportar(); else if(r==='resumos') telaResumos();
   else if(r==='importar') telaImportar(a); else if(r==='backup') await telaBackup(); else if(r==='ajuda') await telaAjuda();
   else await telaInicio();
