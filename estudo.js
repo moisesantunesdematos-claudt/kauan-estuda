@@ -21,7 +21,7 @@ function resumoPeriodo(de,ate){
   const item=a=>{ if(!r.ass.has(a)) r.ass.set(a,{seg:0,q:0,ac:0}); return r.ass.get(a); };
   const somaTempo=(a,tipo,s)=>{ if(!s) return; r.seg+=s; item(a).seg+=s; r.tipos.set(tipo,(r.tipos.get(tipo)||0)+s); };
   const dentro=d=>d>=de&&d<=ate;
-  for(const t of D.tempos) if(dentro(t.data)) somaTempo(t.assunto,'questões no app',t.seg);
+  for(const t of D.tempos) if(dentro(t.data)) somaTempo(t.assunto,t.caderno==='simulado'?'simulado':'questões no app',t.seg);
   for(const e of D.estudos) if(dentro(e.data)){ somaTempo(e.assunto,e.tipo,e.seg); if(e.exercicios){ r.q+=e.exercicios; r.ac+=e.acertos; const i=item(e.assunto); i.q+=e.exercicios; i.ac+=e.acertos; } else item(e.assunto); }
   for(const x of D.a){ const q=D.q.get(x.qid); if(!q||!dentro(hoje(new Date(x.data)))) continue; const i=item(q.assunto), c=acertou(x)?1:0; r.q++; r.ac+=c; i.q++; i.ac+=c; }
   r.revisoes=D.revisoes.filter(v=>v.feitaEm&&dentro(v.feitaEm)).length;
@@ -107,7 +107,7 @@ function colunas(dados,fmt){
 /* ----- Início ----- */
 async function telaInicio(){
   const h=hoje(), dias=Math.round((dataDe(DATA_PROVA)-dataDe(h))/864e5);
-  const erros=idsDoCaderno('erros').length, cards=(await todos('flashcards')).length;
+  const erros=idsDoCaderno('erros').length, cardsHoje=paraHoje(D.f).length, cardsAtr=D.f.filter(c=>c.prox&&c.prox<h).length, sim=(await pegar('config','simulado'))?.valor;
   const ultimo=(await pegar('config','ultimo'))?.valor, bk=(await pegar('config','backup'))?.valor, cr=(await pegar('config','estudando'))?.valor;
   const desempenho=bloco=>{ const u=[...D.ultima.values()].filter(r=>ASSUNTOS[D.q.get(r.qid)?.assunto]?.bloco===bloco);
     if(!u.length) return 'sem respostas ainda';
@@ -124,7 +124,9 @@ async function telaInicio(){
     <a class="cartao" href="#/revisoes"><b>🔁 Revisões</b>
       <div>Hoje: <b>${deHoje.length}</b>${deHoje.length?' · '+nomes(deHoje):''}</div>
       <div class="${atras.length?'aviso-txt':''}">Atrasadas: <b>${atras.length}</b>${atras.length?' · '+nomes(atras):''}</div>
-      <div class="suave">Próximas: ${pen.length-deHoje.length-atras.length} · Flashcards de hoje: chegam na Etapa 3</div></a>
+      <div class="suave">Próximas: ${pen.length-deHoje.length-atras.length}</div></a>
+    <a class="cartao" href="#/${cardsHoje?'estudar/hoje':'flashcards'}"><b>🃏 Flashcards</b><div>Para hoje: <b>${cardsHoje}</b> · atrasados: <b>${cardsAtr}</b></div></a>
+    ${sim?'<div class="alerta">📝 Simulado em andamento. <a href="#/simulado">Voltar a ele</a></div>':''}
     <div class="cartao"><b>🎯 O que estudar agora</b><div>${esc(nomeCurto(s.assunto))}</div><div class="suave">${esc(s.tipo)} — ${esc(s.motivo)}</div>
       <div class="linha"><a class="btn pri" href="#/registrar/${s.assunto}">⏱ Estudar este</a>
       ${[...D.q.values()].some(q=>q.assunto===s.assunto)?`<a class="btn" href="#/c/a-${s.assunto}">📚 Questões</a>`:''}</div></div>
@@ -135,14 +137,17 @@ async function telaInicio(){
       ${link('#/acompanhar','📈 Acompanhamento',`${dur(semana.seg)} nesta semana`)}
       ${link('#/revisoes','🔁 Revisões',`${atras.length} atrasadas · ${deHoje.length} para hoje`)}
       ${link('#/cadernos','📚 Cadernos',`${D.q.size} questões`)}
-      <div class="cartao"><b>🃏 Flashcards</b><div class="suave">${cards} criados · estudo na Etapa 3</div></div>
+      ${link('#/flashcards','🃏 Flashcards',`${D.f.length} cartões · ${cardsHoje} para hoje`)}
       ${link('#/resumos','📝 Resumos',`${D.r.size} resumos`)}
     </div>
     <h2>Mais</h2><div class="grade">
+      ${link('#/leis','⚖️ Lei seca',`${LEIS.length} leis e decretos`)}
+      ${link('#/simulado','📝 Simulados','60 questões')}
       ${link('#/hoje','📅 Hoje',`${dur(feito.seg)} · ${feito.q} questões`)}
       ${link('#/c/erros','❌ Caderno de erros',`${erros} questões para refazer`)}
-      <div class="cartao"><b>⚖️ Lei seca, simulados</b><div class="suave">Etapa 3</div></div>
-      <div class="cartao"><b>🎬 Vídeos, anotações, favoritos</b><div class="suave">Etapa 3</div></div>
+      ${link('#/midias','🎬 Vídeos, áudios e anotações','links e notas por assunto')}
+      ${link('#/favoritos','♥ Favoritos',`${D.fav.size} itens`)}
+      ${link('#/busca','🔎 Busca','questões, resumos e anotações')}
     </div>
     <h2></h2><div class="grade">
       ${link('#/importar','⬆️ Importar','questões e resumos')}
@@ -157,10 +162,10 @@ async function telaInicio(){
 let relogio=null;
 const segundos=c=>Math.floor((c.acum+(c.ini?Date.now()-c.ini:0))/1000);
 const tempoApp=(data,a)=>D.tempos.filter(t=>t.data>=data&&t.assunto===a).reduce((s,t)=>s+t.seg,0);
-async function telaRegistrar(sugerido){
+async function telaRegistrar(sugerido,tipoPedido){
   let c=(await pegar('config','estudando'))?.valor || null;
   const s=ASSUNTOS[sugerido]?{assunto:sugerido,tipo:pendentes().some(v=>v.assunto===sugerido&&v.data<=hoje())?'revisão':'leitura de apostila'}:sugestao();
-  const a=c?.assunto||s.assunto, tipo=c?.tipo||s.tipo;
+  const a=c?.assunto||s.assunto, tipo=c?.tipo||(TIPOS.includes(tipoPedido)?tipoPedido:s.tipo);
   tela().innerHTML=`<div class="cartao">
       <label>Matéria e assunto<br><select id="as" style="max-width:100%">${opAssuntos(a)}</select></label><br>
       <label>Tipo de estudo<br><select id="tp">${TIPOS.map(t=>`<option ${t===tipo?'selected':''}>${t}</option>`).join('')}</select></label></div>

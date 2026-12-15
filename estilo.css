@@ -67,3 +67,14 @@ dialog::backdrop{background:#0008}
 .tab{width:100%;border-collapse:collapse}
 .tab td,.tab th{border-bottom:1px solid var(--borda);padding:6px;text-align:left}
 input[type=date]{max-width:100%}
+
+.frente{font-size:1.15rem;text-align:center}
+.mapaq{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;margin-top:14px}
+.mapaq button{padding:4px;min-height:44px}
+.mapaq .feita{background:var(--okf);color:var(--ok)}
+.mapaq .atual{outline:3px solid var(--cor)}
+mark{background:#ffe066;color:#111}
+section.lido{border-left:4px solid var(--ok)}
+.flutua{position:fixed;right:14px;bottom:14px;z-index:40}
+details summary{cursor:pointer;min-height:32px}
+pre{white-space:pre-wrap}

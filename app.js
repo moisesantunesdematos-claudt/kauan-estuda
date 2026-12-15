@@ -124,8 +124,8 @@ function telaResumos(){
 
 /* ----- Importar ----- */
 function telaImportar(aba){
-  aba=['resumos','gerenciar'].includes(aba)?aba:'questoes';
-  const abas=`<div class="linha abas">${[['questoes','Questões (JSON)'],['resumos','Resumos (texto)'],['gerenciar','Gerenciar']]
+  aba=['resumos','flashcards','gerenciar'].includes(aba)?aba:'questoes';
+  const abas=`<div class="linha abas">${[['questoes','Questões (JSON)'],['resumos','Resumos (texto)'],['flashcards','Flashcards'],['gerenciar','Gerenciar']]
     .map(([k,r])=>`<a class="btn ${aba===k?'pri':''}" href="#/importar/${k}">${r}</a>`).join('')}</div>`;
   if(aba==='gerenciar') return telaGerenciar(abas);
   const q=aba==='questoes';
@@ -149,13 +149,15 @@ function telaImportar(aba){
     if(colado.trim()) textos.push(['Texto colado',colado]);
     rel.innerHTML='<p>Importando…</p>';
     try{
-      const {rq,rr,nada}=await importarTexto(textos); let h=falhas.map(n=>`<div class="alerta">${esc(n)}</div>`).join('');
+      const rf=aba==='flashcards'?await importarFlashcards(textos):null;
+      const {rq,rr,nada}=rf?{nada:[]}:await importarTexto(textos); let h=falhas.map(n=>`<div class="alerta">${esc(n)}</div>`).join('');
+      if(rf) h+=`<div class="cartao"><b>Flashcards:</b> ${rf.novos} importados · ${rf.repetidos} repetidos · ${rf.erros.length} recusados ${rf.erros.map(n=>`<div class="alerta">${esc(n)}</div>`).join('')}</div>`;
       if(rq) h+=`<div class="cartao"><b>Questões:</b> ${rq.importadas} importadas · ${rq.existentes} já existiam · ${rq.recusadas.length} recusadas
         ${rq.recusadas.map(n=>`<div class="alerta">${esc(n)}</div>`).join('')}${rq.faltam.map(n=>`<div class="alerta">${esc(n)}</div>`).join('')}${[...rq.cadernos].map(n=>`<div>📚 ${esc(n)}</div>`).join('')}</div>`;
       if(rr) h+=`<div class="cartao"><b>Resumos:</b> ${rr.ligados} ligados · ${rr.semQuestao} sem questão · ${rr.repetidos} repetidos · ${rr.divergentes.length} gabarito divergente
         ${rr.divergentes.length?`<div class="alerta">⚠️ Gabarito diferente em: ${rr.divergentes.map(esc).join(', ')}</div>`:''}</div>`;
       nada.forEach(n=>h+=`<div class="alerta">${esc(n)}: não reconheci questões nem resumos.</div>`);
-      rel.innerHTML=`<p><b>Arquivos lidos: ${textos.length-(colado.trim()?1:0)} de ${arquivos.length}</b></p>`+h;
+      rel.innerHTML=(arquivos.length?`<p><b>Arquivos lidos: ${textos.length-(colado.trim()?1:0)} de ${arquivos.length}</b></p>`:'')+h;
       $('#arq').value=''; $('#colado').value=''; await carregar();
     }catch(e){ rel.innerHTML=`<div class="alerta">Não foi possível importar; nada foi alterado. ${esc(e.message)}</div>`; }
     botao.disabled=false; rel.scrollIntoView({block:'nearest'});
@@ -210,6 +212,8 @@ async function telaAjuda(){
   const modo=(await pegar('config','caneta'))?.valor||'auto';
   tela().innerHTML=`<div class="cartao"><h3>Fluxo</h3><ol><li>Em <b>Importar → Questões</b>, escolha os arquivos (.json) e toque em <b>Importar</b>.</li><li>Resolva em <b>Cadernos</b>.</li><li>Use <b>Exportar para resumir</b>, envie ao Claude e importe o .md que voltar.</li></ol></div>
     <div class="cartao"><h3>Estudo e revisões</h3><p>Em <b>Registrar estudo</b>, use o cronômetro ou digite o tempo. O registro agenda as revisões do assunto (1, 7 e 30 dias). Se o assunto já tem revisões marcadas, elas são mantidas.</p><p>Com o tipo <b>revisão</b>, ou em <b>Concluir</b>, a revisão da vez é dada como feita. Horas por dia, intervalos e dia fixo ficam em <b>Acompanhamento → Planejamento</b>.</p></div>
+    <div class="cartao"><h3>Flashcards</h3><p>Importe em <b>Importar → Flashcards</b> neste formato:</p><pre>ASSUNTO: LEG6\nF: pergunta\nV: resposta\n---</pre><p>Errei: volta hoje. Difícil e fácil: voltam mais tarde.</p></div>
+    <div class="cartao"><h3>Lei seca e simulados</h3><p>Cole o texto da lei em <b>Meu texto</b> para ler sem internet e marcar trechos. O simulado só mostra gabarito e resumos no fim.</p></div>
     <div class="cartao"><h3>Backup</h3><p>Os dados ficam só neste tablet. Limpar os dados do Chrome apaga tudo: exporte um backup pelo menos uma vez por semana. Atualizações do app não apagam nada.</p></div>
     <div class="cartao"><h3>Modo caneta</h3><p><b>Xiaomi:</b> só a caneta desenha, o dedo rola. <b>Simples:</b> um dedo desenha, dois rolam. <b>Automático:</b> começa como simples e muda ao detectar a caneta Xiaomi. Os riscos não são salvos.</p>
       <label>Tipo de caneta <select id="mc"><option value="auto">Automático</option><option value="simples">Caneta simples</option><option value="xiaomi">Caneta Xiaomi</option></select></label></div>
@@ -227,17 +231,22 @@ let fila=Promise.resolve();
 function rotear(){ return fila=fila.then(desenharRota).catch(e=>{ console.error(e); avisar('Erro: '+e.message); }); }
 async function desenharRota(){
   const [,r='',a,b]=location.hash.split('/');
+  document.onselectionchange=null;
   await Crono.parar(); clearInterval(relogio); Caneta.sair(); document.querySelectorAll('dialog').forEach(d=>d.remove());
   await carregar();
-  const titulos={'':'Kauan Estuda',registrar:'Registrar estudo',revisoes:'Revisões',hoje:'Hoje',acompanhar:'Acompanhamento',cadernos:'Cadernos',c:'Caderno',q:'Questão',novo:'Caderno personalizado',exportar:'Exportar assunto',resumos:'Resumos',importar:'Importar',backup:'Backup',ajuda:'Ajuda'};
+  const titulos={'':'Kauan Estuda',flashcards:'Flashcards',baralho:'Baralho',estudar:'Estudar cartões',exportarf:'Exportar para flashcards',simulado:'Simulado',resultado:'Resultado',leis:'Lei seca',lei:'Lei seca',midias:'Mídias e anotações',busca:'Busca',favoritos:'Favoritos',registrar:'Registrar estudo',revisoes:'Revisões',hoje:'Hoje',acompanhar:'Acompanhamento',cadernos:'Cadernos',c:'Caderno',q:'Questão',novo:'Caderno personalizado',exportar:'Exportar assunto',resumos:'Resumos',importar:'Importar',backup:'Backup',ajuda:'Ajuda'};
   document.getElementById('titulo').textContent=titulos[r]??'Kauan Estuda';
   const v=document.getElementById('voltar'); v.hidden=r==='';
   const paraCadernos=['q','c','novo','exportar'].includes(r);
-  v.href=paraCadernos?'#/cadernos':r==='revisoes'?'#/acompanhar':'#/'; v.textContent=paraCadernos?'← Cadernos':r==='revisoes'?'← Acompanhamento':'← Voltar';
+  const pai={revisoes:['acompanhar','Acompanhamento'],baralho:['flashcards','Baralhos'],estudar:['flashcards','Baralhos'],exportarf:['flashcards','Baralhos'],lei:['leis','Lei seca'],resultado:['simulado','Simulados']}[r];
+  v.href=paraCadernos?'#/cadernos':pai?'#/'+pai[0]:'#/'; v.textContent=paraCadernos?'← Cadernos':pai?'← '+pai[1]:'← Voltar';
   const id=a?decodeURIComponent(a):'';
   window.scrollTo(0,0);
   if(r==='cadernos') telaCadernos(); else if(r==='c') await telaCaderno(id); else if(r==='q') await telaQuestao(id,+b||0);
-  else if(r==='registrar') await telaRegistrar(id); else if(r==='revisoes') telaRevisoes(); else if(r==='hoje') telaHoje(id);
+  else if(r==='registrar') await telaRegistrar(id,b?decodeURIComponent(b):'');
+  else if(r==='flashcards') telaFlashcards(); else if(r==='baralho') telaBaralho(id); else if(r==='estudar') telaEstudar(id); else if(r==='exportarf') telaExportarCartoes();
+  else if(r==='simulado') await telaSimulado(); else if(r==='resultado') await telaResultado(id); else if(r==='leis') await telaLeis(); else if(r==='lei') await telaLei(id);
+  else if(r==='midias') await telaMidias(a); else if(r==='busca') await telaBusca(); else if(r==='favoritos') await telaFavoritos(); else if(r==='revisoes') telaRevisoes(); else if(r==='hoje') telaHoje(id);
   else if(r==='acompanhar') telaAcompanhar(a); else if(r==='novo') telaNovo(); else if(r==='exportar') telaExportar(); else if(r==='resumos') telaResumos();
   else if(r==='importar') telaImportar(a); else if(r==='backup') await telaBackup(); else if(r==='ajuda') await telaAjuda();
   else await telaInicio();

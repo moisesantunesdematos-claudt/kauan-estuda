@@ -13,9 +13,9 @@ function janela(html){
 /* Dados carregados uma vez por tela */
 let D={};
 async function carregar(){
-  const [q,c,r,m,a,tempos,estudos,revisoes]=await Promise.all(['questoes','cadernos','resumos','marcas','respostas','tempos','estudos','revisoes'].map(todos));
+  const [q,c,r,m,a,tempos,estudos,revisoes,f,fav]=await Promise.all(['questoes','cadernos','resumos','marcas','respostas','tempos','estudos','revisoes','flashcards','favoritos'].map(todos));
   const plano=(await pegar('config','plano'))?.valor;
-  D={ q:new Map(q.map(x=>[x.id,x])), c:new Map(c.map(x=>[x.id,x])), r:new Map(r.map(x=>[x.qid,x])), m:new Map(m.map(x=>[x.qid,x])), a, tempos, estudos, revisoes, plano };
+  D={ q:new Map(q.map(x=>[x.id,x])), c:new Map(c.map(x=>[x.id,x])), r:new Map(r.map(x=>[x.qid,x])), m:new Map(m.map(x=>[x.qid,x])), a, tempos, estudos, revisoes, plano, f, fav:new Map(fav.map(x=>[x.id,x])) };
   D.ultima=new Map(); a.forEach(x=>D.ultima.set(x.qid,x));   // última resposta de cada questão
 }
 const gab = q => D.m.get(q.id)?.gab?.letra || q.gabarito;
@@ -98,6 +98,10 @@ function blocoResumo(q){
   if(!r){ caixa.innerHTML='<p class="suave">Esta questão ainda não tem resumo.</p>'; return caixa; }
   if(r.gabarito!==gab(q)) caixa.append(el(`<div class="alerta">⚠️ O resumo indica gabarito ${esc(rotulo(q,r.gabarito))}, mas a questão está com ${esc(rotulo(q,gab(q)))}.</div>`));
   caixa.append(el(`<div>${md(r.texto)}</div>`));
+  const acoes=el('<div class="linha"><button data-fc>🃏 Flashcard do resumo</button></div>');
+  acoes.prepend(botaoFav('r:'+q.id));
+  acoes.querySelector('[data-fc]').onclick=()=>editarCartao({assunto:q.assunto,qid:q.id,frente:q.enunciado,verso:r.texto});
+  caixa.append(acoes);
   const ref=remissao(r);
   if(ref){
     const av=el('<div class="alerta">Este assunto foi resumido em outra questão <div class="linha"><button data-b>💬 Ver o resumo</button><button data-i>Ir para a questão</button></div></div>');
@@ -143,6 +147,7 @@ async function telaQuestao(cid,idx){
   }
   const pintarEstrela=()=>$('#estrela').textContent=D.m.get(q.id)?.estrela?'★ Revisar depois':'☆ Revisar depois';
   pintarEstrela(); $('#estrela').onclick=async()=>{ await marcar(q.id,{estrela:!D.m.get(q.id)?.estrela}); pintarEstrela(); };
+  $('#card').after(botaoFav('q:'+q.id));
   $('#responder').onclick=async()=>{
     const chute=$('#chutei').checked;
     resposta={qid:q.id,letra:escolha,chute,data:Date.now(),caderno:cid};
