@@ -153,6 +153,7 @@ async function telaQuestao(cid,idx){
     ${q.alerta?`<div class="alerta">⚠️ ${esc(q.alerta)}</div>`:''}
     ${m.gab?`<div class="alerta">Gabarito alterado por você (original: ${esc(rotulo(q,q.gabarito))}).${m.gab.motivo?' Motivo: '+esc(m.gab.motivo):''}</div>`:''}
     ${ant?`<p class="suave">Última resposta: ${acertou(ant)?'✅ certa':'❌ errada'}${ant.chute?' (chute)':''}.</p>`:''}
+    ${ant&&hoje(new Date(ant.data))===hoje()?'<div class="alerta">Você já respondeu esta questão hoje. Se responder de novo, só a última resposta do dia conta nos acertos.</div>':''}
     <div class="areaCaneta" id="area"><div class="cartao enunciado">${esc(q.enunciado)}</div><div id="alts"></div></div>
     <label class="op"><input type="checkbox" id="chutei"> Chutei</label>
     <div class="linha"><button class="pri" id="responder" disabled>Responder</button></div>
