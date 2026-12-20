@@ -1,5 +1,5 @@
 /* Funciona offline. Ao publicar mudanças, aumente a VERSAO. Não mexe no IndexedDB. */
-const VERSAO='kauan-estuda-v15';
+const VERSAO='kauan-estuda-v16';
 const ARQUIVOS=['./','index.html','estilo.css','dados.js','db.js','importar.js','caneta.js','questao.js','estudo.js','etapa3.js','leitor.js','pdf.min.js','pdf.worker.min.js','pdf-lib.min.js','app.js','manifest.webmanifest','icon-192.png','icon-512.png','fundo.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSAO).then(c=>c.addAll(ARQUIVOS.map(a=>new Request(a,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys()

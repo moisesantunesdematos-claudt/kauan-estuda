@@ -44,6 +44,7 @@ const ehCE = q => q.alternativas.C==='Certo' && q.alternativas.E==='Errado';
 const rotulo = (q,l) => ehCE(q) ? q.alternativas[l]||l : l;
 const acertou = resp => { const q=D.q.get(resp.qid); return q && resp.letra===gab(q); };
 const errada = id => D.ultima.has(id) && !acertou(D.ultima.get(id));
+const deHoje = r => !!r && hoje(new Date(r.data))===hoje();
 const paraRevisar = id => !!(D.m.get(id)?.estrela || D.m.get(id)?.chute);
 async function marcar(qid,dados){
   const m={...(D.m.get(qid)||{qid}),...dados}; D.m.set(qid,m); await gravar('marcas',m);
@@ -54,7 +55,7 @@ const postoBanca = b => { const i=BANCAS.indexOf(norm(b).toUpperCase().split(' '
 const comparar = (a,b) => { const x=D.q.get(a.qid),y=D.q.get(b.qid);
   return postoBanca(x.banca)-postoBanca(y.banca) || (y.ano||0)-(x.ano||0) || a.lote-b.lote || a.ordem-b.ordem; };
 function idsDoCaderno(id){
-  if(id==='erros') return [...D.q.keys()].filter(errada).map(qid=>({qid,lote:1,ordem:0})).sort(comparar).map(x=>x.qid);
+  if(id==='erros') return [...D.q.keys()].filter(i=>errada(i)&&!deHoje(D.ultima.get(i))).map(qid=>({qid,lote:1,ordem:0})).sort(comparar).map(x=>x.qid);
   if(id.startsWith('uma-')) return D.q.has(id.slice(4))?[id.slice(4)]:[];
   if(id.startsWith('a-')) return idsDoAssunto(id.slice(2));
   const c=D.c.get(id); if(!c) return [];
@@ -106,20 +107,43 @@ function md(texto){
   }
   fechar(); return h;
 }
-/* Resumo que remete a outro: "Mesmo resumo da [id]", "ver [id]", "Questão X" ou texto idêntico */
+/* Resumo que remete a outro: "Mesmo resumo da …", "ver [id]" ou texto idêntico */
+const corpoDe = r => norm(r.texto.replace(/^\s*\*\*.*\*\*\s*$/m,''));
+let IGUAIS={de:null,m:null};
+function primeiroIgual(r){
+  if(IGUAIS.de!==D.r.size){ IGUAIS={de:D.r.size,m:new Map()}; for(const o of D.r.values()){ const k=corpoDe(o); if(k.length>40&&!IGUAIS.m.has(k)) IGUAIS.m.set(k,o.qid); } }
+  const id=IGUAIS.m.get(corpoDe(r)); return id&&id!==r.qid&&D.r.has(id)?id:null;
+}
 function remissao(r){
-  const re=/(?:mesmo\s+resumo\s+d[aeo]s?|\bver|quest[ãa]o)\s*:?\s*(?:a\s+)?(?:quest[ãa]o\s*)?\[?\s*([A-Za-z]*\d[\w-]*)\s*\]?/gi;
-  for(const m of r.texto.matchAll(re)) if(m[1]!==r.qid && D.r.has(m[1])) return m[1];
-  const corpo=norm(r.texto.replace(/^\s*\*\*.*\*\*\s*$/m,''));
-  if(corpo.length>40) for(const o of D.r.values()){ if(o.qid===r.qid) return null; if(norm(o.texto.replace(/^\s*\*\*.*\*\*\s*$/m,''))===corpo) return o.qid; }
-  return null;
+  const m=r.texto.match(/mesmo\s+resumo\s+d[aeo]s?\s+quest[ãa]o\s+(\d+)/i);
+  if(m && D.r.has(r.refs?.[+m[1]])) return r.refs[+m[1]];
+  const re=/(?:mesmo\s+resumo\s+d[aeo]s?|\bver)\s*:?\s*(?:a\s+)?(?:quest[ãa]o\s*)?\[\s*([\w-]{2,})\s*\]/gi;
+  for(const x of r.texto.matchAll(re)) if(x[1]!==r.qid && D.r.has(x[1])) return x[1];
+  return primeiroIgual(r);
+}
+/* Texto do resumo, com toque nas citações a outras questões */
+function corpoResumo(r){
+  const box=el(`<div>${md(r.texto).replace(/(quest[ãa]o\s+)(\d+)|\[([A-Za-z0-9][\w-]{2,})\]|\b(Q\d{5,})\b/gi,(tudo,pre,n,id,cod)=>{
+    const alvo=n?r.refs?.[+n]:(id||cod); return alvo&&D.r.has(alvo)&&alvo!==r.qid?`<a href="#" data-ref="${esc(alvo)}">${tudo}</a>`:tudo; })}</div>`);
+  box.querySelectorAll('[data-ref]').forEach(a=>a.onclick=e=>{ e.preventDefault(); abrirResumo(a.dataset.ref); });
+  return box;
+}
+function abrirResumo(id){
+  const d=janela(`<h3>Resumo da questão ${esc(id)}</h3><div data-c></div>${D.q.has(id)?'<div class="linha"><button data-i>Abrir a questão</button></div>':''}`);
+  d.querySelector('[data-c]').append(corpoResumo(D.r.get(id)));
+  const b=d.querySelector('[data-i]'); if(b) b.onclick=()=>{ d.close(); location.hash=`#/q/uma-${encodeURIComponent(id)}/0`; };
 }
 function blocoResumo(q){
   const r=D.r.get(q.id);
   const caixa=el('<div class="cartao resumo"></div>');
   if(!r){ caixa.innerHTML='<p class="suave">Esta questão ainda não tem resumo.</p>'; return caixa; }
-  if(r.gabarito!==gab(q)) caixa.append(el(`<div class="alerta">⚠️ O resumo indica gabarito ${esc(rotulo(q,r.gabarito))}, mas a questão está com ${esc(rotulo(q,gab(q)))}.</div>`));
-  const areaR=el('<div class="areaCaneta"></div>'); areaR.append(el(`<div>${md(r.texto)}</div>`)); caixa.append(areaR);
+  if(r.gabarito!==gab(q)){
+    const av=el(`<div class="alerta">⚠️ O resumo indica gabarito ${esc(rotulo(q,r.gabarito))}, mas a questão está com ${esc(rotulo(q,gab(q)))}. ${q.alternativas[r.gabarito]?`<button>Usar ${esc(rotulo(q,r.gabarito))} (do resumo)</button>`:''}</div>`);
+    const b=av.querySelector('button');
+    if(b) b.onclick=async()=>{ await marcar(q.id,{gab:r.gabarito===q.gabarito?null:{letra:r.gabarito,motivo:'do resumo',data:Date.now()}}); avisar('Gabarito atualizado.'); rotear(); };
+    caixa.append(av);
+  }
+  const areaR=el('<div class="areaCaneta"></div>'); areaR.append(corpoResumo(r)); caixa.append(areaR);
   const acoes=el('<div class="linha"><button data-fc>🃏 Flashcard do resumo</button></div>');
   acoes.prepend(botaoFav('r:'+q.id));
   acoes.querySelector('[data-fc]').onclick=()=>editarCartao({assunto:q.assunto,qid:q.id,frente:q.enunciado,verso:r.texto});
@@ -127,7 +151,7 @@ function blocoResumo(q){
   const ref=remissao(r);
   if(ref){
     const av=el('<div class="alerta">Este assunto foi resumido em outra questão <div class="linha"><button data-b>💬 Ver o resumo</button><button data-i>Ir para a questão</button></div></div>');
-    av.querySelector('[data-b]').onclick=()=>janela(`<h3>Resumo da questão ${esc(ref)}</h3>${md(D.r.get(ref).texto)}`);
+    av.querySelector('[data-b]').onclick=()=>abrirResumo(ref);
     av.querySelector('[data-i]').onclick=()=> D.q.has(ref) ? location.hash=`#/q/uma-${encodeURIComponent(ref)}/0` : avisar('Essa questão ainda não foi importada.');
     caixa.append(av);
   }
@@ -146,14 +170,13 @@ async function telaQuestao(cid,idx){
   const cab=[q.banca,q.ano,q.orgao,q.cargo,nomeAssunto(q.assunto),`questão ${idx+1}/${sessao.ids.length}`].filter(Boolean).map(esc).join(' · ');
   tela().innerHTML=`
     ${avulsa?'<button id="retorno">↩ Voltar para onde eu estava</button>':''}
-    <p class="suave">${cab} <small>· ${esc(q.id)}</small></p>
+    <p class="suave">${cab} <small>· ${esc(q.id)}${(q.codigos||[]).filter(c=>c!==q.id).length?' (também '+q.codigos.filter(c=>c!==q.id).map(esc).join(', ')+')':''}</small></p>
     <div class="linha"><span>⏱ <b id="tempo">0s</b></span><button id="pausa">⏸ Pausar</button>
       <button id="estrela"></button><button id="card">🃏 Criar flashcard</button><button id="trocar">🔁 Alterar gabarito</button><button id="excluir" class="perigo">🗑 Excluir questão</button></div>
     ${q.desatualizada?'<div class="alerta">⚠️ Questão desatualizada.</div>':''}
     ${q.alerta?`<div class="alerta">⚠️ ${esc(q.alerta)}</div>`:''}
     ${m.gab?`<div class="alerta">Gabarito alterado por você (original: ${esc(rotulo(q,q.gabarito))}).${m.gab.motivo?' Motivo: '+esc(m.gab.motivo):''}</div>`:''}
     ${ant?`<p class="suave">Última resposta: ${acertou(ant)?'✅ certa':'❌ errada'}${ant.chute?' (chute)':''}.</p>`:''}
-    ${ant&&hoje(new Date(ant.data))===hoje()?'<div class="alerta">Você já respondeu esta questão hoje. Se responder de novo, só a última resposta do dia conta nos acertos.</div>':''}
     <div class="areaCaneta" id="area"><div class="cartao enunciado">${esc(q.enunciado)}</div><div id="alts"></div></div>
     <label class="op"><input type="checkbox" id="chutei"> Chutei</label>
     <div class="linha"><button class="pri" id="responder" disabled>Responder</button></div>
@@ -199,6 +222,12 @@ async function telaQuestao(cid,idx){
     await marcar(q.id,{chute});
     mostrarResposta();
   };
+  if(deHoje(ant)){
+    resposta=ant; $('#chutei').checked=!!ant.chute;
+    $('#responder').hidden=true;
+    $('#resultado').before(el('<div class="alerta">Você já respondeu esta questão hoje. Ela volta a ficar disponível amanhã.</div>'));
+    mostrarResposta();
+  }
   $('#chutei').onchange=async e=>{ if(resposta){ resposta.chute=e.target.checked; await gravar('respostas',resposta); await marcar(q.id,{chute:resposta.chute}); } };
   const ir=i=>location.replace(`#/q/${encodeURIComponent(cid)}/${i}`);
   $('#ante').disabled=idx<=0; $('#prox').disabled=idx>=sessao.ids.length-1;

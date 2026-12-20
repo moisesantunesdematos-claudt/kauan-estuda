@@ -5,8 +5,21 @@ function baixarArquivo(nome,conteudo){
   a.href=URL.createObjectURL(new Blob([conteudo],{type:'application/json'})); a.download=nomeSeguro(nome)+'.json';
   document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-const paraResumir = (nome,ids) => JSON.stringify({caderno:nome,questoes:ids.map((id,i)=>{ const q=D.q.get(id);
-  return {id,ordem:i+1,assunto:q.assunto,banca:q.banca,ano:q.ano,enunciado:q.enunciado,alternativas:q.alternativas,gabarito:gab(q)}; })},null,1);
+const INSTRUCOES = `Faça um resumo de CADA questão deste arquivo, na ordem, sem pular nenhuma. Responda em texto (Markdown), exatamente neste formato:
+
+ASSUNTO: <nome do assunto>   (ou CADERNO: <nome do caderno>)
+
+**Questão N [id] – Gabarito: X**
+**Tema (Lei/Norma)**
+1. Conceito-chave cobrado...
+2. Por que as outras alternativas estão erradas...
+
+Regras: use o número N e o id exatamente como aparecem aqui. "Gabarito" é a letra correta (nas questões do tipo certo/errado, use C para Certo e E para Errado); se você discordar do gabarito informado, escreva a letra que considera correta e explique numa linha iniciada por ⚠️. Se o resumo for igual ao de outra questão, escreva só "Mesmo resumo da Questão N". Para citar outra questão, use "ver [id]".`;
+function paraResumir(nome,ids,tipo='caderno'){
+  return JSON.stringify({formato:'ima-para-resumir-v1',tipo,[tipo]:nome,instrucoes:INSTRUCOES,cabecalho_esperado:`${tipo.toUpperCase()}: ${nome}`,
+    questoes:ids.map((id,i)=>{ const q=D.q.get(id); return {numero:i+1,id,tipo:ehCE(q)?'certo/errado':'múltipla escolha',assunto:nomeAssunto(q.assunto),
+      materia:ASSUNTOS[q.assunto]?.materia,banca:q.banca,ano:q.ano,orgao:q.orgao,cargo:q.cargo,enunciado:q.enunciado,alternativas:q.alternativas,gabarito:gab(q)}; })},null,1);
+}
 const link=(href,titulo,info,extra='')=>`<a class="cartao" href="${href}" ${extra}><b>${titulo}</b><div class="suave">${info}</div></a>`;
 const listaAssuntos = () => MATERIAS.map(([m,,l])=>`<h3>${m}</h3>${l.map(([c,n])=>`<label class="op"><input type="checkbox" name="as" value="${c}"> ${esc(n)}</label>`).join('')}`).join('');
 
@@ -91,7 +104,7 @@ function telaExportar(){
     for(const a of new FormData(e.target).getAll('as')){
       const ids=[...D.q.values()].filter(q=>q.assunto===a&&(!so||!D.r.has(q.id))).map((q,i)=>({qid:q.id,lote:1,ordem:i})).sort(comparar).map(x=>x.qid);
       if(!ids.length) continue;
-      baixarArquivo('resumir - '+nomeAssunto(a),paraResumir(nomeAssunto(a),ids)); n++;
+      baixarArquivo('resumir - '+nomeAssunto(a),paraResumir(nomeAssunto(a),ids,'assunto')); n++;
       await new Promise(r=>setTimeout(r,500));
     }
     avisar(n?`${n} arquivo(s) baixado(s).`:'Nada para exportar.');
@@ -112,7 +125,8 @@ function telaResumos(){
     const ids=t==='c'?idsDoCaderno(v):[...D.q.values()].filter(q=>t==='a'?q.assunto===v:ASSUNTOS[q.assunto]?.materia===v).map((q,i)=>({qid:q.id,lote:1,ordem:i})).sort(comparar).map(x=>x.qid);
     const com=ids.filter(i=>D.r.has(i));
     lista.append(el(`<p class="suave">${com.length} resumos em ${ids.length} questões</p>`));
-    com.forEach(id=>{
+    if(com.length>400) lista.append(el('<p class="alerta">Mostrando os 400 primeiros. Filtre por assunto para ver os outros.</p>'));
+    com.slice(0,400).forEach(id=>{
       const q=D.q.get(id);
       const item=el(`<section><button class="btn">Abrir questão · ${esc(q.banca)} ${q.ano||''} · Gabarito ${rotulo(q,gab(q))}</button></section>`);
       item.querySelector('button').onclick=()=>location.hash=`#/q/uma-${encodeURIComponent(id)}/0`;
@@ -186,7 +200,7 @@ function telaGerenciar(abas){
 
 /* ----- Backup ----- */
 async function gerarBackup(){
-  const lojas={}; for(const n of Object.keys(LOJAS)) lojas[n]=await todos(n);
+  const lojas={}; MEMORIZAR.forEach(esquecer); for(const n of Object.keys(LOJAS)) lojas[n]=await todos(n);
   return JSON.stringify({app:'kauan-estuda',versao:1,data:Date.now(),lojas});
 }
 async function restaurarBackup(texto){
@@ -212,6 +226,7 @@ async function telaAjuda(){
   const modo=(await pegar('config','caneta'))?.valor||'auto';
   tela().innerHTML=`<div class="cartao"><h3>Fluxo</h3><ol><li>Em <b>Importar → Questões</b>, escolha os arquivos (.json) e toque em <b>Importar</b>.</li><li>Resolva em <b>Cadernos</b>.</li><li>Use <b>Exportar para resumir</b>, envie ao Claude e importe o .md que voltar.</li></ol></div>
     <div class="cartao"><h3>Estudo e revisões</h3><p>Em <b>Registrar estudo</b>, use o cronômetro ou digite o tempo. O registro agenda as revisões do assunto (1, 7 e 30 dias). Se o assunto já tem revisões marcadas, elas são mantidas.</p><p>Com o tipo <b>revisão</b>, ou em <b>Concluir</b>, a revisão da vez é dada como feita. Horas por dia, intervalos e dia fixo ficam em <b>Acompanhamento → Planejamento</b>.</p></div>
+    <div class="cartao"><h3>Regras do dia</h3><p>Cada questão só pode ser respondida <b>uma vez por dia</b>. O que você errou hoje aparece no caderno de erros a partir de amanhã.</p></div>
     <div class="cartao"><h3>Flashcards</h3><p>Importe em <b>Importar → Flashcards</b> neste formato:</p><pre>ASSUNTO: LEG6\nF: pergunta\nV: resposta\n---</pre><p>Errei: volta hoje. Difícil e fácil: voltam mais tarde.</p></div>
     <div class="cartao"><h3>Lei seca e simulados</h3><p>Cole o texto da lei em <b>Meu texto</b> para ler sem internet e marcar trechos. O simulado só mostra gabarito e resumos no fim.</p></div>
     <div class="cartao"><h3>Backup</h3><p>Os dados ficam só neste tablet. Limpar os dados do Chrome apaga tudo: exporte um backup pelo menos uma vez por semana. Atualizações do app não apagam nada.</p></div>

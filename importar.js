@@ -23,28 +23,31 @@ function extrairJSON(texto){
   return {blocos,falhas};
 }
 
+const limpo = v => { const t=v==null?'':String(v).trim(); return t&&!/^(null|none|-)$/i.test(t)?t:null; };
 function validar(q){
   const assunto=String(q.assunto??'').trim().toUpperCase();
   if(!ASSUNTOS[assunto]) return 'assunto desconhecido: '+(assunto||'vazio');
   if(!String(q.enunciado??'').trim()) return 'sem enunciado';
   const alts={};
-  for(const [k,v] of Object.entries(q.alternativas||{})) if(String(v??'').trim()) alts[k.trim().toUpperCase()]=String(v).trim();
-  // certo/errado vira sempre C = Certo, E = Errado
-  const vals=Object.values(alts).map(norm).sort().join(' ');
-  const ce=vals==='certo errado';
-  if(ce){ Object.keys(alts).forEach(k=>delete alts[k]); alts.C='Certo'; alts.E='Errado'; }
-  const letras=Object.keys(alts).sort().join('');
-  if(!ce && letras!=='ABCD' && letras!=='ABCDE') return 'precisa ter alternativas A–D, A–E ou Certo/Errado';
+  if(Array.isArray(q.alternativas)) q.alternativas.forEach((v,i)=>alts['ABCDE'[i]||'Z']=v);
+  else for(const [k,v] of Object.entries(q.alternativas||{})) alts[String(k).trim().toUpperCase().replace(/[^A-Z]/g,'')]=v;
+  let letras=Object.keys(alts).sort().join('');
+  const vals=Object.values(alts).map(norm);
+  const ce=letras==='CE'||letras==='CERTOERRADO'||(vals.length===2&&vals.includes('certo')&&vals.includes('errado'));
+  let alternativas;
+  if(ce){ alternativas={C:'Certo',E:'Errado'}; letras='CE'; }
+  else{
+    if(letras!=='ABCD'&&letras!=='ABCDE') return 'precisa ter alternativas A–D, A–E ou Certo/Errado';
+    alternativas={};
+    for(const l of letras){ const t=String(alts[l]??'').trim(); if(!t) return `alternativa ${l} vazia`; alternativas[l]=t; }
+  }
   let gab=String(q.gabarito??'').trim().toUpperCase();
-  if(ce && (gab==='CERTO'||gab==='ERRADO')) gab=gab[0];
-  if(!alts[gab]) return 'gabarito inválido: '+(gab||'vazio');
-  return {codigo:q.codigo?String(q.codigo).trim():null, assunto, banca:String(q.banca??'').trim(), ano:Number(q.ano)||null,
-    orgao:q.orgao??null, cargo:q.cargo??null, numero:q.numero??null, enunciado:String(q.enunciado).trim(),
-    alternativas:Object.fromEntries([...letras].map(l=>[l,alts[l]])), gabarito:gab,
-    desatualizada:!!q.desatualizada, alerta:q.alerta||null};
+  if(ce&&(gab==='CERTO'||gab==='ERRADO')) gab=gab[0];
+  if(!alternativas[gab]) return 'gabarito inválido: '+(gab||'vazio');
+  return {codigo:limpo(q.codigo), assunto, banca:limpo(q.banca)||'', ano:parseInt(q.ano,10)||null,
+    orgao:limpo(q.orgao), cargo:limpo(q.cargo), numero:parseInt(q.numero,10)||null, enunciado:String(q.enunciado).trim(),
+    alternativas, gabarito:gab, tipo:ce?'ce':'me', desatualizada:!!q.desatualizada, alerta:limpo(q.alerta)};
 }
-
-/* Nome do caderno: o campo "caderno"; se o Windows trocou sinais por "_", reconstrói. */
 function nomeCaderno(bloco, alvos){
   const nome=String(bloco.caderno||'').trim();
   if(nome && !nome.includes('_')) return nome;
@@ -71,7 +74,7 @@ async function importarQuestoes(textos){
   questoes.forEach(indexar);
   const cadernos=new Map((await todos('cadernos')).map(c=>[c.id,c]));
   const novas=[], tocados=new Set(), apelidos=[];
-  const nLote=b=>String(b.lote||'1/1').split('/').map(Number);
+  const nLote=b=>{ const m=String(b.lote??'').match(/(\d+)\s*(?:\/|_|-|de)\s*(\d+)/i); return m?[+m[1],+m[2]]:[parseInt(b.lote,10)||1,1]; };
   blocos.sort((a,b)=>(nLote(a)[0]||1)-(nLote(b)[0]||1));
   for(const b of blocos){
     // v2 usa os mesmos códigos com outro significado: só o v3 entra
@@ -129,19 +132,27 @@ async function importarQuestoes(textos){
 }
 
 /* ===== Resumos ===== */
-const CAB_RESUMO=/^\s*(?:#+\s*)?\*{0,2}\s*(?:Quest[ãa]o\s*\d*\s*)?\[\s*([^\]]+?)\s*\]\s*[-–—−:]\s*Gabarito\s*:?\s*\*{0,2}\s*(Certo|Errado|[A-E])\b.*$/i;
+const CAB_RESUMO=/^(?:quest[ãa]o\s*(?:n[º°o.]?\s*)?(\d+)\s*[:.\-–—]?\s*)?\[\s*([^\]\s]+)\s*\]\s*[\-–—−:|·.]*\s*gabarito\s*[:\-–—]?\s*(certo|errado|[a-e])\b/i;
+const semMarca = l => l.replace(/\*\*/g,'').replace(/^\s*(?:#{1,6}|>)\s*/,'').trim();
+const letraGab = s => /^certo$/i.test(s)?'C':/^errado$/i.test(s)?'E':s.toUpperCase();
 function lerResumos(texto){
-  const lista=[]; let atual=null, contexto='';
-  for(const linha of texto.replace(/\r/g,'').split('\n')){
-    const m=linha.match(CAB_RESUMO), c=linha.match(/^\s*(?:#+\s*)?\*{0,2}(ASSUNTO|CADERNO)\s*:\s*(.+?)\*{0,2}\s*$/i);
-    if(m){ atual={qid:m[1],gabarito:m[2][0].toUpperCase(),contexto,linhas:[]}; lista.push(atual); }
-    else if(c){ contexto=c[2].trim(); atual=null; }
-    else if(atual && !/^\s*-{3,}\s*$/.test(linha)) atual.linhas.push(linha);
+  const blocos=[]; let bloco=null, atual=null;
+  for(const bruta of texto.replace(/\r/g,'').split('\n')){
+    const l=semMarca(bruta); let m;
+    if((m=l.match(/^(assunto|caderno)\s*:\s*(.+)$/i))){ bloco={contexto:`${m[1][0].toUpperCase()+m[1].slice(1).toLowerCase()}: ${m[2].trim()}`,itens:[]}; blocos.push(bloco); atual=null; continue; }
+    if((m=l.match(CAB_RESUMO))){
+      if(!bloco){ bloco={contexto:'',itens:[]}; blocos.push(bloco); }
+      atual={num:m[1]?+m[1]:null,qid:m[2],gabarito:letraGab(m[3]),linhas:[]}; bloco.itens.push(atual); continue;
+    }
+    if(atual && !/^\s*-{3,}\s*$/.test(bruta)) atual.linhas.push(bruta);
   }
-  return lista.map(({linhas,...r})=>{
-    const texto=linhas.join('\n').trim();
-    const tema=(texto.match(/^\s*\*\*(.+?)\*\*\s*$/m)||[])[1]||'';
-    return {...r,texto,tema};
+  return blocos.flatMap(b=>{
+    const porNum={}; b.itens.forEach((it,i)=>{ porNum[i+1]=it.qid; }); b.itens.forEach(it=>{ if(it.num) porNum[it.num]=it.qid; });
+    return b.itens.map(it=>{
+      const texto=it.linhas.join('\n').trim(), refs={};
+      for(const m of texto.matchAll(/quest[ãa]o\s+(\d+)/gi)) if(porNum[+m[1]]) refs[+m[1]]=porNum[+m[1]];
+      return {qid:it.qid,gabarito:it.gabarito,texto,tema:(texto.split('\n')[0]||'').replace(/\*\*/g,'').trim(),refs,contexto:b.contexto};
+    });
   }).filter(r=>r.texto);
 }
 async function importarResumos(textos){
@@ -153,8 +164,9 @@ async function importarResumos(textos){
   for(const [,texto] of textos) for(const r of lerResumos(texto)){
     const q=porId.get(r.qid);
     if(q) r.qid=q.id;
+    for(const [n,id] of Object.entries(r.refs)) r.refs[n]=porId.get(id)?.id||id;
     if(atuais.get(r.qid)?.texto===r.texto){ rel.repetidos++; continue; }
-    atuais.set(r.qid,r); gravarR.set(r.qid,r);
+    r.importadoEm=Date.now(); atuais.set(r.qid,r); gravarR.set(r.qid,r);
     if(!q) rel.semQuestao++; else { rel.ligados++; if(q.gabarito!==r.gabarito) rel.divergentes.push(q.id); }
   }
   await transacao([...gravarR.values()].map(r=>['resumos',r]));
@@ -162,7 +174,7 @@ async function importarResumos(textos){
 }
 async function importarTexto(textos){
   const js=textos.filter(([,t])=>/"questoes"/.test(t));
-  const md=textos.filter(([,t])=>t.split('\n').some(l=>CAB_RESUMO.test(l)));
+  const md=textos.filter(([,t])=>t.split('\n').some(l=>CAB_RESUMO.test(semMarca(l))));
   const rq=js.length?await importarQuestoes(js):null;
   const rr=md.length?await importarResumos(md):null;
   const nada=textos.filter(t=>!js.includes(t)&&!md.includes(t)).map(t=>t[0]);
